@@ -19,9 +19,12 @@ WHY = {"chatgpt": "ChatGPT is signed out (codex login)", "grok": "Grok Bot isn't
        "claude": "Claude is signed out (claude login)"}
 
 
-def table(*out):
-    """Availability with the named agents out, every other one available."""
-    return lambda a: availability.Availability(False, WHY[a], "signed_out") if a in out else availability.YES
+def table(*out, cursor=False):
+    """Availability with the named agents out, every other one available. Lift brief 2, row 8: Cursor checks last in line
+    now; these cases predate it, so Cursor is out unless a test asks (`cursor=True`; its own cases: test_lift2_*)."""
+    out = set(out) | (set() if cursor else {"cursor"})
+    return lambda a: availability.Availability(False, WHY.get(a, "Cursor is signed out (agent login)"), "signed_out") \
+        if a in out else availability.YES
 
 
 @pytest.fixture

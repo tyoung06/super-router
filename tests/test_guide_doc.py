@@ -11,7 +11,12 @@ ROOT = Path(__file__).resolve().parent.parent
 README = (ROOT / "README.md").read_text(encoding="utf-8")
 SETUP = (ROOT / "docs" / "SETUP.md").read_text(encoding="utf-8")
 GUIDE = (ROOT / "docs" / "GUIDE.md").read_text(encoding="utf-8")
-SETUP_TITLES = ["Before you start", "Claude", "ChatGPT", "Cursor", "Grok Bot", "Jev", "Memory", "Git", "Router notes", "Models"]
+SETUP_TITLES = ["Before you start", "Claude", "ChatGPT", "Cursor", "Grok Bot", "Jev", "Memory", "Git", "Router notes",
+                "Connectors",  # the connector brief: its Settings tab, beside Models
+                "Models",
+                "Commands", "Playbooks",  # lift brief 1: Settings → Commands and Playbooks, and the limits
+                "Sub-agents",  # lift brief 3: Settings → Sub-agents
+                "Limits"]
 MOVED = ["Projects", "Project notes", "The spec", "Test, Run and Secrets", "Split", "The check", "Next steps", "The plan", "Auto"]
 
 

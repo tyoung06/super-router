@@ -35,7 +35,7 @@ test("Run again as… carries the card's --from, never on a split", () => {
 
 test("a send clears the From and Idea pills it carried", () => {
   const after = JS.slice(JS.indexOf("async function send()"), JS.indexOf("async function send()") + 1600);
-  assert.match(after, /Object\.assign\(state, \{ from: null, idea: null, step: null, models: null, fillPlaceholder: null \}\)/);  // 33.1
+  assert.match(after, /Object\.assign\(state, \{ from: null, idea: null, step: null, models: null, playbooks: \[\], fillPlaceholder: null \}\)/);  // 33.1
   const request = sendRequest({ team: "route", text: "x", from: { task_id: "sr-a", n: 3 }, chat: "tray", files: [], slots: {} }, STATUS);
   assert.equal(request.from, "sr-a");
 });

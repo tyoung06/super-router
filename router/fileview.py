@@ -104,14 +104,23 @@ def shown_chars(facts):
     return sum(len(f.text) for f in facts.shown)
 
 
-def intake_problem(facts, secrets):
-    """Decision 9 at intake: why versus in file mode is refused on these files, or None. The redactor and the key scan on
-    every file to be shown (file and line, never the value), then the limit, with both numbers."""
+def key_problem(facts, secrets):
+    """The redactor and the key scan on every file a view would show (file and line, never the value), or None. Lift brief
+    2, row 5: read for any builder that builds from the view."""
     from router import landing  # landing imports copies and gitops; kept local
     for info in facts.shown:
         problem = landing.scan_text(info.path, info.text.encode("utf-8"), secrets)
         if problem:
-            return f"versus in file mode is refused: {problem}"
+            return problem
+    return None
+
+
+def intake_problem(facts, secrets):
+    """Decision 9 at intake: why versus in file mode is refused on these files, or None. The redactor and the key scan on
+    every file to be shown (file and line, never the value), then the limit, with both numbers."""
+    problem = key_problem(facts, secrets)
+    if problem:
+        return f"versus in file mode is refused: {problem}"
     total = shown_chars(facts)
     if total > VIEW_LIMIT:
         return (f"versus in file mode is refused: the file view would show {total:,} characters of the project's files; "

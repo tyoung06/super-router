@@ -36,12 +36,12 @@ def is_versus(preset):
 # ---------- intake ----------
 
 def slot_refusal(preset):
-    """Decision 9: in file mode the slots are Claude and ChatGPT, in either order; any other agent is refused, naming the
-    slot. None when they are."""
+    """Decision 9: in file mode the slots are Claude, ChatGPT and (lift brief 2) Cursor, in any order; any other agent is
+    refused, naming the slot. None when they are."""
     from router import availability
     for slot in preset.slots:
-        if slot.agent not in ("claude", "chatgpt"):
-            return (f"versus in file mode takes Claude and ChatGPT only (slot {slot.name} holds "
+        if slot.agent not in ("claude", "chatgpt", "cursor"):  # lift brief 2, row 5: Cursor from the file view
+            return (f"versus in file mode takes Claude, ChatGPT and Cursor (slot {slot.name} holds "
                     f"{availability.name_of(slot.agent)})")
     return None
 
@@ -121,8 +121,16 @@ def view_facts(task, slot):
 
 
 def builds_from_view(task, stage, agent):
-    """The ChatGPT slot's build on a file-mode versus: its prompt is the file view's, its files the router's to write."""
-    return active(task) and stage.role == "build" and stage.review_of is None and agent == "chatgpt"
+    """The ChatGPT slot's build on a file-mode versus: its prompt is the file view's, its files the router's to write;
+    lift brief 2, row 4: until its build check passed (then it builds in its own copy, as Claude's slot does)."""
+    return (active(task) and stage.role == "build" and stage.review_of is None and agent in filecalls.VIEW_AGENTS
+            and not filecalls.writes(agent))  # lift brief 2, row 5: Cursor's candidate too
+
+
+def builds_in_copy(task, stage, agent):
+    """Lift brief 2, row 4: a slot's build made in its own copy with file tools: Claude's, and ChatGPT's once its build
+    check passed."""
+    return active(task) and stage.role == "build" and stage.review_of is None and filecalls.writes(agent)
 
 
 # ---------- the prompts ----------
@@ -147,7 +155,7 @@ def with_blocks(conn, task, preset, n, agent, prompt, secrets=()):
     stage = preset.stage(n)
     if stage.review_of is not None:
         return prompt + "\n\n" + "\n\n".join(judge_blocks(conn, task, slot_of(preset, n), secrets))
-    if agent == "claude":
+    if filecalls.writes(agent):  # Claude, and ChatGPT once its build check passed (lift brief 2, row 4)
         return prompt + "\n\n" + filecalls.build_paragraph(task)
     return prompt
 
@@ -208,7 +216,8 @@ def _run_tests(conn, task, cid, secrets, runner=None, available=None):
             "output": filecalls._keep_tests(conn, task["task_id"], result.output)}
 
 
-def claude_wrap(conn, task, call_id, slot, worker, *, write, search=False, secrets=(), out=print):
+def claude_wrap(conn, task, call_id, slot, worker, *, write, search=False, secrets=(), out=print, commands=False, pages=False,
+                domains=(), agent="claude"):
     """Claude's call in a candidate's copy: the before-call check and snapshot, the call with that copy as its working
     folder (its file tools; read only on a review), then on its build the change and the tests."""
     cid = candidate(task, slot)["copy_id"]
@@ -218,12 +227,20 @@ def claude_wrap(conn, task, call_id, slot, worker, *, write, search=False, secre
         if problem:
             raise filecalls.FileCallError(f"stopped before the call: {problem}")
         copies.snapshot(cid, f"before-{call_id}")
-        answer = worker(prompt, copy=filecalls.CopySpec(copies.folder_of(cid), write, search))
+        answer = worker(prompt, copy=filecalls.CopySpec(copies.folder_of(cid), write, search, commands=bool(commands and write),
+                                                        pages=bool(pages and write), domains=tuple(domains)))  # lift brief 1
         if not write:
             return filecalls._answered(answer)
+        written = None
+        if agent != "claude":  # lift brief 2, L1: ChatGPT's patch tool refused, its files given as blocks
+            written = filecalls.reply_blocks(cid, call_id, answer, candidate(task, slot).get("left_out"), secrets, agent)
         _put_back_spec(conn, task, slot, cid, call_id, out)  # brief 33.2 (decision 3)
-        tests = _after_build(conn, log.get_task(conn, task["task_id"]), slot, call_id, secrets, out)
-        return filecalls._answered(answer, tests)
+        try:
+            tests = _after_build(conn, log.get_task(conn, task["task_id"]), slot, call_id, secrets, out)
+        except filecalls.FileCallError as error:  # lift brief 1, L1: the failed row keeps what the call ran and read
+            error.answer = answer
+            raise
+        return filecalls._answered(answer, tests, files={"written": written} if written is not None else None)
     return call
 
 
@@ -234,9 +251,13 @@ def _put_back_spec(conn, task, slot, cid, call_id, out):
     if copies.put_back(cid, spec.FILE, name=f"before-{call_id}"):
         _update_candidate(conn, task["task_id"], slot, spec_restored=True)
         out(spec.PUT_BACK_LINE)
+    from router import instructions  # lift brief 1, row 9: the project's CLAUDE.md and AGENTS.md go back too
+    if any([copies.put_back(cid, name, name=f"before-{call_id}") for name in instructions.NAMES]):
+        _update_candidate(conn, task["task_id"], slot, instructions_restored=True)
+        out(instructions.PUT_BACK_LINE)
 
 
-def view_wrap(conn, task, call_id, slot, call, *, secrets=(), out=print):
+def view_wrap(conn, task, call_id, slot, call, *, secrets=(), out=print, agent="chatgpt"):
     """ChatGPT's build from the file view (decision 9): the call as today (in workspace/, never a copy), then the reply's
     contract read by code. A miss writes nothing (the stage's one re-ask names it); a key in a block fails the stage as a
     copy problem; otherwise the router writes the blocks into the candidate's copy, after its snapshot, from the reply
@@ -256,7 +277,8 @@ def view_wrap(conn, task, call_id, slot, call, *, secrets=(), out=print):
             return filecalls.Answered(str(reply), files={"missing": list(parsed.missing)})
         found = fileview.scan_problem(parsed, secrets)
         if found:
-            raise filecalls.FileCallError(f"ChatGPT's files can't be written: {found}")
+            from router import availability
+            raise filecalls.FileCallError(f"{availability.name_of(agent)}'s files can't be written: {found}")
         written = fileview.write(copies.folder_of(cid), parsed)
         _put_back_spec(conn, task, slot, cid, call_id, out)  # brief 33.2 (decision 3): the router wrote it; it goes back
         tests = _after_build(conn, log.get_task(conn, task["task_id"]), slot, call_id, secrets, out)

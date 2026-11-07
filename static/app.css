@@ -1521,3 +1521,63 @@ span.agent-box { cursor: default; flex: none; }
   .app.panel-open, .app.side-hidden.panel-open { grid-template-columns: 64px minmax(0, 1fr) minmax(360px, 46%); }
   .app.panel-open .sidebar { display: none; }
 }
+
+/* ---------- Settings → Connectors (the connector brief; the owner's P, 6 Nov: one block per connector, one row per tool) ---------- */
+.conn-body { display: flex; flex-direction: column; gap: 12px; margin: 4px 0 12px; }
+.conn-card { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 12px; background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--line-2); min-width: 0; }
+.conn-card-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; min-width: 0; }
+.conn-light { width: 9px; height: 9px; border-radius: 50%; background: var(--faint); flex-shrink: 0; }
+.conn-ok .conn-light { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
+.conn-warn .conn-light { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); }
+.conn-bad .conn-light { background: var(--bad); box-shadow: 0 0 0 3px var(--bad-soft); }
+.conn-name { font-size: 15px; font-weight: 600; color: var(--strong); overflow-wrap: anywhere; }
+.conn-meta { font-size: 12.5px; color: var(--muted); }
+.conn-head-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.conn-badge { font-size: 11.5px; line-height: 1; padding: 4px 7px; border-radius: 999px; background: var(--fill-2); color: var(--text-3);
+  white-space: nowrap; }
+.conn-badge.is-read { background: var(--ok-soft); color: var(--ok-text); }
+.conn-badge.is-write { background: var(--info-soft); color: var(--info-text); }
+.conn-badge.is-drift { background: var(--warn-soft); color: var(--warn-text); }
+.conn-note { margin: 0; font-size: 13px; color: var(--text-3); }
+.conn-note.is-bad { color: var(--bad-text); }
+.conn-note.is-warn { color: var(--warn-text); }
+.conn-tools { display: flex; flex-direction: column; border-radius: 9px; box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
+.conn-tools-head { font-size: 11.5px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); padding: 8px 12px 4px; }
+.conn-tool-row { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; box-shadow: 0 -1px 0 var(--line); min-width: 0; }
+.conn-tools-head + .conn-tool-row, .conn-tools > .conn-tool-row:first-child { box-shadow: none; }
+.conn-tool-main { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; min-width: 0; }
+.conn-tool-name { font-size: 13px; color: var(--text); overflow-wrap: anywhere; margin-right: auto; }
+.conn-kind { min-height: 32px; min-width: 92px; }
+.conn-kind-fixed { font-size: 12.5px; color: var(--text-3); }
+.conn-desc > summary { font-size: 12.5px; color: var(--muted); cursor: pointer; }
+.conn-desc-text { margin: 6px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--text-3); white-space: pre-wrap; overflow-wrap: anywhere; }
+.conn-off > summary { font-size: 13px; color: var(--text-3); cursor: pointer; padding: 2px 0; }
+.conn-off[open] > summary { margin-bottom: 8px; }
+.conn-call pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 4px 0 0; }
+.conn-add-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.conn-add-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.conn-add-foot .conn-meta { margin: 0; }
+@media (max-width: 600px) {
+  .conn-add-grid { grid-template-columns: minmax(0, 1fr); }
+  .conn-head-actions { margin-left: 0; }
+}
+
+/* lift brief 1, row 11: commands and pages in Details, the notes' piece tabs, a playbook's pill; nothing scrolls the page sideways */
+.details-lift1 pre, .command-output { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 20em; overflow: auto; margin: 4px 0 4px 16px; }
+.details-lift1 summary { cursor: pointer; }
+.command-row.is-failed > summary { color: var(--bad-text); }
+.notes-piece-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
+.notes-piece-tabs .tab-count { opacity: .7; font-size: .85em; }
+.conn-open { margin-left: 6px; white-space: nowrap; }
+#playbooks-tab .np-input.mono { max-width: 14em; }
+
+/* lift brief 2, row 10: every make_media image inside its card's result, full width; a grid of 2 above 600 px */
+.made-images { display: grid; gap: 12px; margin: 8px 0 12px; }
+.made-images.grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.made-figure { margin: 0; min-width: 0; }
+.made-image { display: block; width: 100%; height: auto; border-radius: 8px; border: 1px solid var(--line, rgba(127,127,127,.25)); cursor: zoom-in; background: var(--panel, transparent); }
+.made-figure figcaption { margin-top: 6px; }
+@media (max-width: 600px) {
+  .made-images.grid { grid-template-columns: 1fr; }
+}

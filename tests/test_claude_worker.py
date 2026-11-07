@@ -28,7 +28,7 @@ def test_worker_runs_claude_safely(fake_run, tmp_workspace):
     assert kw["input"] == "Explain venvs zebra-7781"
     assert kw["cwd"] == tmp_workspace and tmp_workspace.is_dir()
     assert kw["env"] == {"HOME": "/h", "PATH": "/bin"}
-    assert kw["timeout"] == 600
+    assert kw["timeout"] == 3600
 
 
 def test_worker_task_starting_with_dash_stays_on_stdin(fake_run):
@@ -82,7 +82,7 @@ def test_a_plain_call_is_stream_json_on_the_agent_default_with_its_served_record
     answer = claude_worker.run("hi", run=run, environ=ENVIRON)
     argv, kw = run.calls[0]
     assert argv[argv.index("--model") + 1] == "sonnet" and "--effort" not in argv
-    assert argv[-3:] == ["--output-format", "stream-json", "--verbose"] and kw["timeout"] == 600
+    assert argv[-3:] == ["--output-format", "stream-json", "--verbose"] and kw["timeout"] == 3600
     assert answer.served["asked"] == "sonnet" and answer.served["model"] == "claude-sonnet-5-5"
     assert answer.served["layer"] == "agent" and answer.served["credits"] == {"seen": False}
     assert answer.served["differs"] is False  # the alias's own model
@@ -99,7 +99,10 @@ def test_the_choice_sets_the_model_the_effort_and_the_time_limit(fake_run, tmp_w
     assert answer.served == {"asked": "claude-opus-5-5", "model": "claude-opus-5-5", "init_model": "claude-opus-5-5",
                              "models_used": ["claude-opus-5-5"], "source": "stream: init and modelUsage", "effort": "high",
                              "effort_served": "high", "time_limit": 1200, "layer": "skill", "key": "code",
-                             "file": "config/models.local.json", "note": None, "credits": {"seen": False}, "differs": False}
+                             "file": "config/models.local.json", "note": None, "credits": {"seen": False}, "differs": False,
+                             # lift brief 3, row 5: the call's own tokens and turns, from its result event
+                             "tokens": answer.served["tokens"], "turns": answer.served["turns"]}
+    assert answer.served["tokens"]["total"] == sum(v for k, v in answer.served["tokens"].items() if k != "total")
 
 
 def test_a_served_model_that_differs_is_kept_never_a_failure(fake_run, tmp_workspace):

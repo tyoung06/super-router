@@ -257,8 +257,8 @@ def test_now_from_inside_each_stage_of_a_real_relay(world):
 
 # ---------- what it doesn't change ----------
 
-def test_the_log_version_stays_21():
-    assert log.VERSION == 21
+def test_the_log_version_is_24_since_lift_brief_3():  # the UI cleanup changed none
+    assert log.VERSION == 24
 
 
 def test_both_reads_carry_it_and_the_shape_holds(world):

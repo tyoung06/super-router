@@ -3,6 +3,7 @@
   "drop_folder": "~/Desktop/Router Drop",
   "grok_prompt_limit": 3662,
   "notes_max": 6000,
+  "notes_piece_max": 8000,
   "spec_max": 6000,
   "project_notes_max": 20000,
   "from_max": 20000,
@@ -17,6 +18,14 @@
   "memory_query_chars": 1500,
   "memory_fetch_tokens": 2000,
   "grok_timeout_minutes": 5,
+  "connector_calls_max": 5,
+  "connector_data_max": 50000,
+  "connector_writes_max": 10,
+  "connector_code_max": 4000,
+  "connector_check_minutes": 10,
+  "stuck_minutes": 10,
+  "call_ceiling_minutes": 60,
+  "command_domains": ["registry.npmjs.org", "pypi.org", "files.pythonhosted.org"],
   "memory": "auto",
   "serve_port": 8765
 }

@@ -103,7 +103,7 @@ test("the slot strip offers only the agents status allows, with the preset's own
   const view = slotViews(versus, { b: "cursor" }, status);
   assert.deepEqual(view.slots.map((s) => [s.name, s.label, s.value]), [["a", "A builds, reviews B", "claude"], ["b", "B builds, reviews A", "cursor"]]);
   assert.deepEqual(view.slots[1].options.map((o) => o.agent), versus.slots[1].allowed);
-  assert.equal(view.note, "Cursor may fill Versus A or B only");
+  assert.equal(view.note, null);  // lift brief 2, row 8: the "Cursor may fill … only" note is gone
   const rb = status.presets.find((p) => p.name === "research-build");
   assert.equal(slotViews(rb, {}, status).slots.some((s) => s.options.some((o) => o.agent === "cursor")), false);
 });

@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from router import media, models, plan_limit, safety
+from router import callrun, media, models, plan_limit, safety
 
 WORKER_TIMEOUT = 600
 LOGIN_TIMEOUT = 60
@@ -114,3 +114,77 @@ def _call(run, prompt, environ, argv, cwd, timeout=None):
         raise WorkerError(f"codex timed out after {timeout} s") from None
     except OSError as e:
         raise WorkerError(f"could not start codex ({type(e).__name__})") from None
+
+
+def run_in_copy(prompt, argv_for, *, cwd, env, choice, run=None, environ=os.environ, stuck_s=None, sweep_folders=()):
+    """Lift brief 2, row 3: one ChatGPT builder or judge call in its copy, through the call runner (its own process
+    group, the stuck watcher, the ceiling `call_ceiling_minutes`, the stop and the sweep of `sweep_folders` at the end).
+    `argv_for(out_file)` makes the argv (`safety.codex_build_argv` or `codex_judge_argv`, with `--json`); the prompt goes
+    on stdin; the answer comes from `--output-last-message`. The served record keeps what was asked and the ceiling as the
+    call's time limit (`config/models.json`'s ChatGPT limit is left unread here); under `--json` Codex names no model
+    that answered (Phase 0's P27), so `model` stays None. The answer carries `ran` (the runner's `Ran`: its events, for
+    the commands file, and its swept pids). ChatGPT's text calls stay on `run` above (P27's fallback)."""
+    problems = safety.billing_problems(environ)
+    if problems:
+        raise WorkerError("refused: " + " ".join(problems))
+    ceiling = callrun.ceiling_seconds()
+    choice = dataclasses.replace(choice, timeout=ceiling)
+    runner = run or callrun.runner(stuck_s=stuck_s, sweep_folders=sweep_folders)
+    with tempfile.TemporaryDirectory(prefix="sr-codex-") as temp:
+        out_file = Path(temp) / "last-message.txt"
+        try:
+            proc = runner(argv_for(out_file), input=prompt, capture_output=True, text=True, timeout=ceiling, env=env,
+                          cwd=cwd)
+        except subprocess.TimeoutExpired:
+            raise WorkerError(f"codex timed out after {ceiling} s") from None
+        except callrun.Stuck as e:  # never taken over; Resume once, by ChatGPT (2.60, Limits)
+            raise WorkerError(callrun.stuck_words(e.seconds), code=callrun.STUCK) from None
+        except OSError as e:
+            raise WorkerError(f"could not start codex ({type(e).__name__})") from None
+        served = models.codex_served("", proc.stderr, choice)  # the JSON stream holds no header line
+        stream = proc.stdout or ""  # lift brief 3, row 2: the raw --json stream, kept by the router done or failed
+
+        def failed(message, code=None):
+            error = WorkerError(message, code=code, served=served)
+            error.stream = stream
+            return error
+        limit = plan_limit.codex_events(proc.stdout, prompt) or plan_limit.codex(proc.returncode, "", proc.stderr,
+                                                                                    prompt)
+        if limit:
+            raise failed(f"plan limit on chatgpt: {limit[:300]}", code=plan_limit.CODE)
+        if proc.returncode != 0:
+            raise failed(f"codex exited {proc.returncode}: {failure_text(proc.stderr, prompt)}")
+        answer = out_file.read_text().strip() if out_file.exists() else ""
+    if not answer:
+        raise failed("codex returned an empty answer")
+    found = Answer(answer, served=served)
+    found.ran = proc
+    found.stream = stream
+    return found
+
+
+def in_copy(prompt, *, copy, model, choice, web_search="disabled", run=None, environ=os.environ):
+    """Lift brief 2, rows 4 and 7: a ChatGPT call in its copy (`copy` is filecalls.CopySpec). A builder (`copy.write`)
+    runs under `sr_build` with the scratch environment (a scratch temp folder, the caches, the pip and pytest variables);
+    a judge under `sr_judge` with no environment carried. Both on the call runner, the copy and the scratch folder swept
+    at the end; the answer carries the call's commands from the stream (`commands`) and any process that outlived the
+    sweep (`survivors`)."""
+    from router import commandlog, sandbox_settings  # kept local: sandbox_settings reads settings
+    role = "builder" if copy.write else "judge"
+    search = "live" if copy.search else "disabled"
+    scratch = sandbox_settings.make_scratch()
+    try:
+        env = sandbox_settings.codex_env(scratch, safety.claude_env(environ)) if role == "builder" else safety.claude_env(environ)
+        features = safety.codex_features_on(environ=environ)
+        effort = getattr(choice, "effort", None)
+
+        def argv_for(out_file):
+            return safety.codex_copy_argv(choice.model or model, out_file, copy.folder, role=role, web_search=search,
+                                          domains=copy.domains, env=env, features_on=features, effort=effort)
+        answer = run_in_copy(prompt, argv_for, cwd=copy.folder, env=env, choice=choice, run=run, environ=environ,
+                             sweep_folders=[copy.folder, scratch])
+        answer.commands = commandlog.codex_commands_of(commandlog.events_of(answer.ran.stdout))
+        answer.survivors = list(getattr(answer.ran, "survivors", None) or [])
+        return answer
+    finally:
+        sandbox_settings.remove_scratch(scratch)

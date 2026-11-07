@@ -50,18 +50,21 @@ def test_the_fakes_allowlist_targets_the_match_and_no_path():
     assert "paths" not in toml
 
 
-# Brief 25, D5: CI checks out the whole history (fetch-depth 0) and `gitleaks git` reads every commit, so the four fake keys
-# the first run found in the first public commit are excused by fingerprint (commit:file:rule:line) in .gitleaksignore,
+# Brief 25, D5: CI checks out the whole history (fetch-depth 0) and `gitleaks git` reads every commit, so the six fake keys
+# found in the first public commit (four by the first run, two by note 10) are excused by fingerprint (commit:file:rule:line) in .gitleaksignore,
 # which gitleaks reads from the repo root. Nothing else is excused there, and only test files.
 FIRST_RUN = (
     "89c329ca47029ed88b9748e92f02f5570768639b:tests/test_cursor_probe.py:generic-api-key:21",
     "89c329ca47029ed88b9748e92f02f5570768639b:tests/test_context.py:generic-api-key:84",
     "89c329ca47029ed88b9748e92f02f5570768639b:tests/test_context.py:generic-api-key:85",
     "89c329ca47029ed88b9748e92f02f5570768639b:tests/test_context.py:generic-api-key:94",
+    # connector brief row 1 (cleanup-2 friction note 10): the two a plain `gitleaks git` (8.30.1) still found there
+    "89c329ca47029ed88b9748e92f02f5570768639b:tests/test_context.py:stripe-access-token:86",
+    "89c329ca47029ed88b9748e92f02f5570768639b:tests/test_context.py:aws-access-token:91",
 )
 
 
-def test_gitleaks_reads_the_whole_history_and_excuses_only_the_first_runs_four_fakes():
+def test_gitleaks_reads_the_whole_history_and_excuses_only_the_first_public_commits_six_fakes():
     assert "fetch-depth: 0" in CI and '/gitleaks" git ' in CI and "gitleaks-ignore-path" not in CI
     lines = (ROOT / ".gitleaksignore").read_text().splitlines()
     assert lines == list(FIRST_RUN)

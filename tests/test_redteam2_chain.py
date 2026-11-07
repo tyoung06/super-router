@@ -199,7 +199,7 @@ def test_a_gate_without_cursor_leaves_it_out_and_a_flagged_attack2_naming_it_is_
 ])
 def test_a_failed_second_attack_is_skipped_never_taken_over_and_the_chain_goes_on(conn, words):
     cursor = Cursor(cursor_worker.WorkerError(words))
-    code, out, row, worker, chat, _ = _relay(conn, claude=(BUILD, REVISION_A), cursor=cursor, available=Gate())
+    code, out, row, worker, chat, _ = _relay(conn, claude=(BUILD, REVISION_A), cursor=cursor, available=Gate(cursor=True))
     assert code == 0, out
     rows = _rows(conn, row)
     assert rows[2][:5] == ("stage", 3, "attack", "cursor", "failed") and rows[2][5] == "skipped"
@@ -235,7 +235,7 @@ def test_a_grok_second_attack_too_long_for_grok_is_skipped_and_nothing_reaches_t
     monkeypatch.setattr(settings, "SETTINGS_PATH", path)
     big = BUILD.replace("1. Revoke it.", "1. Revoke it. " + "Really revoke it. " * 60)
     code, out, row, worker, chat, cursor = _relay(conn, claude=(big, REVISION_A), slots=[("attack2", "grok")],
-                                                  available=Gate())
+                                                  available=Gate(cursor=True))
     assert code == 0, out
     rows = _rows(conn, row)
     assert rows[2][:5] == ("stage", 3, "attack", "grok", "failed") and rows[2][5] == "skipped"

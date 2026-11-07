@@ -55,8 +55,14 @@ def _temp_log_only(monkeypatch, tmp_path):
     monkeypatch.setattr(settings, "LOCAL_PATH", tmp_path / "settings.local.json")  # brief 21: never the owner's own file
     from router import notes
     monkeypatch.setattr(notes, "PATH", tmp_path / "router-notes.md")  # brief 30: never the owner's own router notes
+    monkeypatch.setattr(notes, "PIECES_DIR", tmp_path / "router-notes")  # lift brief 1: nor his pieces
+    from router import playbooks  # lift brief 1, row 10: never his skills folder or his playbook snapshots
+    monkeypatch.setattr(playbooks, "SKILLS_DIR", tmp_path / "skills")
+    monkeypatch.setattr(playbooks, "DIR", tmp_path / "playbooks")
     from router import models
     monkeypatch.setattr(models, "LOCAL_PATH", tmp_path / "models.local.json")  # brief 33.3: never the owner's own defaults
+    from router import connectors
+    monkeypatch.setattr(connectors, "PATH", tmp_path / "connectors.local.json")  # the connector brief: never this Mac's own
 
 
 @pytest.fixture(autouse=True)

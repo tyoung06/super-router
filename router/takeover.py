@@ -159,8 +159,8 @@ def _not_covered(task, calls, stopped, preset):
     if _optional_stage(stopped, preset):  # brief 32 (decision 11): skipped, and the chain goes on without it
         return "an optional stage is skipped, never taken over"
     from router import filecalls  # filecalls reads availability, which this module's callers import first
-    if filecalls.build_call(task, stopped):  # brief 28 (decision 18): no other agent can change the project's files
-        return "a file-mode build call is never taken over: only Claude changes project files, so sr resume makes it again"
+    if filecalls.build_call(task, stopped) and not file_build_takeover(task, stopped):  # brief 28 (decision 18), and
+        return FILE_BUILD_WHY  # lift brief 2, row 6: ChatGPT takes a stopped Claude build once its build check passed
     if preset is not None and (getattr(preset, "has_reviews", False) or getattr(preset, "tallies", False)):
         return f"a {preset.name} task is never taken over"
     if any(log.fallback_of(c) for c in calls):
@@ -176,6 +176,20 @@ def _not_covered(task, calls, stopped, preset):
     return None
 
 
+FILE_BUILD_WHY = ("a file-mode build call is never taken over until ChatGPT's build check passed on the installed Codex: "
+                  "only an agent that builds in its own copy can make it again, so sr resume makes it again")
+
+
+def file_build_takeover(task, stopped):
+    """Lift brief 2, row 6 (Q3): a stopped Claude build, revise or fix call on a file-mode task (a routed doer, a relay
+    build stage, a split's join, an Auto step) may go to ChatGPT, in the same copy put back to its snapshot, once ChatGPT
+    writes its copy (its build check passed on the installed Codex: `filecalls.writes`). Never a plan task's call."""
+    from router import filecalls  # kept local, as above
+    role = stopped["role"] if stopped["kind"] in log.STAGE_KINDS else None
+    return (stopped["agent"] == "claude" and not filecalls.plan_call(task, stopped["kind"], role, "claude")
+            and filecalls.writes("chatgpt"))
+
+
 def _optional_stage(call, preset):
     """Whether a call is an optional stage's (brief 32: redteam's second attack)."""
     if preset is None or call["kind"] not in log.STAGE_KINDS or not call["stage"]:
@@ -184,9 +198,10 @@ def _optional_stage(call, preset):
     return 0 < call["stage"] <= len(stages) and getattr(preset.stage(call["stage"]), "optional", False)
 
 
-def _refusal(agent, stopped_by, available, files):
-    """Why `agent` can't take over, or None when it can."""
-    if agent in NEVER:
+def _refusal(agent, stopped_by, available, files, checker=False):
+    """Why `agent` can't take over (or, `checker`, check after one), or None when it can. Cursor never takes over, but
+    checks last in line (lift brief 2, row 8)."""
+    if agent in NEVER and not checker:
         return f"{availability.name_of(agent)} never takes over"
     if agent in stopped_by:
         return stopped_by[agent]
@@ -198,13 +213,13 @@ def _refusal(agent, stopped_by, available, files):
     return None
 
 
-def _first(candidates, stopped_by, available, files, skip=()):
-    """(the first candidate that can take over, None), or (None, the first reason one couldn't)."""
+def _first(candidates, stopped_by, available, files, skip=(), checker=False):
+    """(the first candidate that can take over, or check with `checker`, None), or (None, the first reason one couldn't)."""
     why = None
     for agent in dict.fromkeys(c for c in candidates if c):
         if agent in skip:
             continue
-        refused = _refusal(agent, stopped_by, available, files)
+        refused = _refusal(agent, stopped_by, available, files, checker=checker)
         if refused is None:
             return agent, None
         why = why or refused
@@ -231,10 +246,12 @@ def decide(task, calls, stopped, *, available, skills=None, preset=None, exclude
     why = why_words(stopped)
     stopped_by = {**stopped_agents(calls), stopped["agent"]: why, **(exclude or {})}
     files = bool(log.files_of(task))
+    from router import filecalls  # kept local, as above
+    only = ["chatgpt"] if filecalls.build_call(task, stopped) else None  # lift brief 2, row 6: ChatGPT alone builds there
     if _mode(task) in ("route", "piece"):
-        found = _routed(task, stopped, stopped_by, available, files, (skills or {}).get(task["skill"]) or {})
+        found = _routed(task, stopped, stopped_by, available, files, (skills or {}).get(task["skill"]) or {}, only=only)
     else:
-        found = _chained(task, calls, stopped, stopped_by, available, preset)
+        found = _chained(task, calls, stopped, stopped_by, available, preset, only=only)
     if isinstance(found, str):
         return _no(found, nobody=True, stopped=stopped)
     to, agent, checker, state, note = found
@@ -244,14 +261,14 @@ def decide(task, calls, stopped, *, available, skills=None, preset=None, exclude
                 check_state=state, check_note=note, why=why)
 
 
-def _routed(task, stopped, stopped_by, available, files, row):
+def _routed(task, stopped, stopped_by, available, files, row, only=None):
     """A routed task or a piece: (to, agent, checker, state, note), or why nobody can take over."""
     if stopped["kind"] in ("check", "recheck"):
         to, why = routing.pick_checker(row, task["agent"], available, stopped=stopped_by)
         if to is None:
             return f"no other agent can check it ({why})"
         return to, task["agent"], to, "pending", _kept_note(task)
-    to, why = _first([row.get("second"), "claude", "chatgpt"], stopped_by, available, files)
+    to, why = _first(only or [row.get("second"), "claude", "chatgpt"], stopped_by, available, files)
     if to is None:
         return f"no other agent can take it over ({why})"
     if task["check_state"] == "not_needed":  # a quick answer is never checked
@@ -268,7 +285,7 @@ def _builders(agent):
     return [other] if other else ["chatgpt", "claude"]
 
 
-def _chained(task, calls, stopped, stopped_by, available, preset):
+def _chained(task, calls, stopped, stopped_by, available, preset, only=None):
     """A relay or split task: (to, agent, checker, state, note), or why nobody can take over."""
     if preset is None:
         return "its preset can't be read"
@@ -287,7 +304,7 @@ def _chained(task, calls, stopped, stopped_by, available, preset):
         work = resume._work_checked(task, view, kind)
         if work is not None:
             skip.append(work["agent"])  # a check round only by an agent that did not do the work it checks
-    to, why = _first(_builders(stopped["agent"]), stopped_by, available, False, skip=skip)
+    to, why = _first(only or _builders(stopped["agent"]), stopped_by, available, False, skip=skip)
     if to is None:
         return f"no other agent can take it over ({why or 'every one that could would break a slot rule'})"
     if kind in ("check", "recheck"):
@@ -295,13 +312,14 @@ def _chained(task, calls, stopped, stopped_by, available, preset):
     plan = resume._plan(task, stopped, to, preset)
     agent, checker = plan.agent, plan.checker
     if (not plan.swapped and checker is not None and checker != agent
-            and _refusal(checker, stopped_by, available, False) is None):
+            and _refusal(checker, stopped_by, available, False, checker=True) is None):
         return to, agent, checker, plan.check_state, _kept_note(task) if plan.check_state != "pending" else None
     if checker is None and plan.check_state != "pending":
         return to, agent, None, plan.check_state, plan.check_note
     # decision 6: the checker after is the preset's checker, else the other of Claude and ChatGPT when it isn't the doer
     # and hasn't stopped; never Resume's swap to an agent that has just stopped
-    checker, why = _first([preset.check_agent, relay.other_builder(agent)], stopped_by, available, False, skip=[agent])
+    checker, why = _first([preset.check_agent, relay.other_builder(agent), "cursor"], stopped_by, available, False,
+                          skip=[agent], checker=True)  # lift brief 2, row 8: Cursor last
     if checker is None:
         return (to, agent) + _unchecked(why or f"only {availability.name_of(agent)} could")
     return to, agent, checker, "pending", None

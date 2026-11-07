@@ -27,6 +27,7 @@ from router import context, copies, gitops, locks, log, projects, safety
 
 HANDOFF = projects.HANDOFF
 SPEC_FILE = "SPEC.md"  # brief 33.2 (decision 3): router/spec.py's FILE (spec imports settings alone; the name is kept here)
+INSTRUCTION_FILES = ("CLAUDE.md", "AGENTS.md")  # lift brief 1, row 9: router/instructions.py's NAMES
 SUBJECT_CHARS = 60
 LANDABLE = ("passed", "fixed", "unchecked", "not_needed")
 
@@ -342,6 +343,9 @@ def land(conn, task_id, entry, *, secrets=(), journal_dir, date, fault=None, any
             raise Refused(f"{safety.one_line(path)} is a path a copy never carries")
         if path == SPEC_FILE:  # brief 33.2 (decision 3): the backstop behind the put-back; it should never fire
             raise Refused("SPEC.md is yours: a change to it never lands (the router puts a build's change to it back); "
+                          "discard this change, or run the task again")
+        if path in INSTRUCTION_FILES:  # lift brief 1, row 9: the same backstop for the project's own instructions
+            raise Refused(f"{path} is yours: a change to it never lands (the router puts a build's change to it back); "
                           "discard this change, or run the task again")
         if item["status"] == "deleted":
             changes[path] = None

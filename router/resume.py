@@ -14,9 +14,13 @@ from dataclasses import dataclass
 from router import checking, log, plan_limit, relay
 
 PROCESS_ENDED = "process_ended"  # build brief 22: written by `sr check` on a call whose sr process ended while it ran
+STUCK = "stuck"  # lift brief 1, row 2 (the owner's Q4): the stuck watcher's stop, resumed once by the same agent
+SUBAGENT_LIMIT = "subagent_limit"  # lift brief 3, row 4 (Q13): stopped at its sub-agent limit; once, by the same agent
+SAME_AGENT_STOPS = (PROCESS_ENDED, STUCK, SUBAGENT_LIMIT)
 SAME_AGENT = ("claude", "chatgpt", "cursor")  # the local agents a process-ended stop can be made again by
 
-ROUNDS = {"do": "the first call", "check": "the check round", "fix": "the fix round", "recheck": "the re-check"}
+ROUNDS = {"do": "the first call", "check": "the check round", "fix": "the fix round", "recheck": "the re-check",
+          "tools": "the connector plan call"}  # the connector brief (row 5)
 
 
 @dataclass(frozen=True)
@@ -87,7 +91,7 @@ def decide(task, calls, *, live, preset=None):
     if stopped_round and _file_mode_build(task, stopped):
         return _file_mode(task, calls, stopped, live=live, preset=preset)
     # Build brief 22 (decision 3; the owner's Q1 (b)): a process-ended stop is made again by the same agent
-    if stopped_round and stopped["reason_code"] == PROCESS_ENDED:
+    if stopped_round and stopped["reason_code"] in SAME_AGENT_STOPS:  # lift brief 1: a stuck call as a process ended
         return _process_ended(task, calls, stopped, live=live, preset=preset)
     if any(log.fallback_of(c) and c["status"] == "done" for c in calls):
         return _no("a fallback is never resumed", stopped=stopped)
@@ -100,9 +104,9 @@ def decide(task, calls, *, live, preset=None):
         why = _first_line(stopped["text"]) or "no reason was logged"
         return _no(f"cursor is never resumed: its call stopped ({why}); run the task again", stopped=stopped)
     if status == "done" and not (stopped_round and stopped["kind"] in ("check", "fix", "recheck")):
-        return _no("it is done; only a task stopped by a plan limit or by a process that ended can be resumed")
+        return _no("it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed")
     if status not in ("done", "failed"):
-        return _no(f"it is {status}; only a task stopped by a plan limit or by a process that ended can be resumed")
+        return _no(f"it is {status}; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed")
     # 2. the call that stopped it stopped on a plan limit
     if not stopped_round or stopped["reason_code"] != plan_limit.CODE:
         why = _first_line(stopped["text"]) if stopped_round else _first_line(task["result"])
@@ -272,6 +276,8 @@ def describe(task, plan):
     head = f"Resuming #{task['n']} {task['task_id']}: {stopped_text(stopped)} by {plan.stopped_agent}"
     if stopped["reason_code"] == PROCESS_ENDED:  # brief 22: the same agent makes it again
         lines = [f"{head} stopped when its process ended.", f"{plan.substitute} makes it again, with what it was sent."]
+    elif stopped["reason_code"] in (STUCK, SUBAGENT_LIMIT):  # lift brief 1, row 2; lift brief 3, row 4
+        lines = [f"{head} stopped: {stopped['text'] or 'stuck'}.", f"{plan.substitute} makes it again, with what it was sent."]
     elif stopped["kind"] == "reask":
         lines = [f"{head} stopped on its plan limit.",
                  f"{plan.substitute} does stage {stopped['stage']} again from the start, with the task and the "
@@ -298,10 +304,20 @@ def stop_line(task, calls, *, live, preset=None):
     if task["status"] in ("queued", "sent") or not calls:
         return None
     stopped = calls[-1]
-    if stopped["status"] != "failed" or stopped["reason_code"] not in (plan_limit.CODE, PROCESS_ENDED):
+    if stopped["status"] != "failed" or stopped["reason_code"] not in (plan_limit.CODE, *SAME_AGENT_STOPS):
         return None
     plan = decide(task, calls, live=live, preset=preset)
     agent = stopped["agent"]
+    if stopped["reason_code"] == STUCK:  # lift brief 1, row 2: "Stuck on claude: no output for 10 minutes."
+        said = (stopped["text"] or "stuck").removeprefix("stuck: ")
+        if plan.ok:
+            return f"Stuck on {agent}: {said}. Run: sr resume {task['n']}  ({agent} makes the call again)"
+        return f"Stuck on {agent}: {said}. Not resumable: {plan.reason}"
+    if stopped["reason_code"] == SUBAGENT_LIMIT:  # lift brief 3, row 4: "Stopped: 4 sub-agents, your limit is 3."
+        said = stopped["text"] or "Stopped at the sub-agent limit"
+        if plan.ok:
+            return f"{said} on {agent}. Run: sr resume {task['n']}  ({agent} makes the call again)"
+        return f"{said} on {agent}. Not resumable: {plan.reason}"
     if stopped["reason_code"] == PROCESS_ENDED:  # brief 22
         if plan.ok:
             return f"Process ended on {agent}. Run: sr resume {task['n']}  ({agent} makes the call again)"

@@ -492,8 +492,20 @@ def resolve(task, agent, *, kind=None, stage=None, role=None, takeover=False, fo
     if model in found.gated(agent) and not local_doc.fable_on:
         model, note = FABLE_FALLBACK if agent == "claude" else model, FABLE_OFF_NOTE
     file = _file_of(layer) if layer != "agent" else (TRACKED_NAME if agent == "claude" else AGENTS_NAME)
-    return Choice(agent, model, effort=effort, timeout=found.timeout(agent, model), layer=layer, key=key, file=file,
+    return Choice(agent, model, effort=effort, timeout=time_limit(agent, model, found), layer=layer, key=key, file=file,
                   name=found.display(agent, model), note=note, effort_layer=effort_layer, effort_key=effort_key)
+
+
+RUNNER_AGENTS = ("claude", "cursor")  # lift brief 1, row 2: the agents whose calls go through router/callrun.py
+
+
+def time_limit(agent, model, found=None):
+    """The limit a call runs under (rules 2.60, Limits): `call_ceiling_minutes` for an agent on the runner, which reads its
+    stream live; for one with no live stream (ChatGPT), its fixed clock, the tracked models file's time limit."""
+    if agent in RUNNER_AGENTS:
+        from router import callrun  # callrun reads settings only; kept local beside its one reader here
+        return callrun.ceiling_seconds()
+    return (found or tracked()).timeout(agent, model)
 
 
 def asked_of(call, pins=None):
@@ -562,7 +574,30 @@ def claude_served(events, choice):
               "effort_served": (init or {}).get("effort") if isinstance((init or {}).get("effort"), str) else None,
               "credits": credits_record(events)}
     record["differs"] = bool(served and choice.model and not same_model(choice.model, served))
+    record["tokens"], record["turns"] = _tokens_and_turns(events)  # lift brief 3, row 5 (Q17)
     return record
+
+
+_USAGE_FIELDS = (("input", "inputTokens"), ("output", "outputTokens"), ("cache_read", "cacheReadInputTokens"),
+                 ("cache_creation", "cacheCreationInputTokens"))
+
+
+def _tokens_and_turns(events):
+    """Lift brief 3, row 5 (Q17; Phase 0's P33): a Claude call's own tokens, summed over the last result event's
+    `modelUsage` entries (which include its sub-agents'), and its turns, the most `num_turns` any result event names (a
+    backgrounded helper adds a turn and a second result). (None, None) with no result. Kept on the call row for measuring
+    alone: never in status, never on the page (rules 2.62, Status and JSON)."""
+    results = [e for e in events if isinstance(e, dict) and e.get("type") == "result"]
+    if not results:
+        return None, None
+    usage = results[-1].get("modelUsage")
+    tokens = None
+    if isinstance(usage, dict) and usage:
+        tokens = {name: sum(int(u.get(field) or 0) for u in usage.values() if isinstance(u, dict))
+                  for name, field in _USAGE_FIELDS}
+        tokens["total"] = sum(tokens.values())
+    turns = [e.get("num_turns") for e in results if isinstance(e.get("num_turns"), int)]
+    return tokens, (max(turns) if turns else None)
 
 
 _HEADER_MODEL = re.compile(r"^\s*model:\s*(\S+)\s*$", re.MULTILINE)

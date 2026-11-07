@@ -73,11 +73,36 @@ def _read(path):
     return data if isinstance(data, dict) else {}
 
 
+# Lift brief 3, row 1: the checks that run in a copy keep the copies root they ran in, and a pass (or a failure) from
+# another root, or with none, reads as no record, so moving the copies runs each of them once more there.
+ROOTED_KEYS = frozenset({"claude_files", "claude_commands", "claude_pages", "codex_build", "codex_readonly",
+                         "claude_subagents"})
+
+
+def copies_root_now():
+    """The copies root a copy check runs in now, as a string; None when it can't be read (a bad setting)."""
+    from router import copies  # copies reads settings and safety; kept local
+    try:
+        return str(copies.root())
+    except copies.CopyError:
+        return None
+
+
+def same_root(key, entry):
+    """True when `entry` (a pass or a failure record) counts at today's copies root: always for a check that isn't run
+    in a copy; for a copy check only when it names this root."""
+    if key not in ROOTED_KEYS:
+        return True
+    here = copies_root_now()
+    return here is not None and isinstance(entry, dict) and entry.get("root") == here
+
+
 def ready(path, installed, key=SEARCH_KEY):
     """True only when `sr probe`'s check named `key` (the search check, or the --web file check) passed on this
-    exact Claude Code version."""
+    exact Claude Code version (and, for a copy check, at this copies root)."""
     entry = _read(path).get(key)
-    return installed != "unknown" and isinstance(entry, dict) and entry.get("version") == installed
+    return (installed != "unknown" and isinstance(entry, dict) and entry.get("version") == installed
+            and same_root(key, entry))
 
 
 def passed_version(path, key):
@@ -90,6 +115,8 @@ def passed_version(path, key):
 def record_pass(path, version, now=None, key=SEARCH_KEY):
     data = _read(path)
     data[key] = {"version": version, "passed_at": (now or datetime.now(timezone.utc)).isoformat(timespec="seconds")}
+    if key in ROOTED_KEYS:
+        data[key]["root"] = copies_root_now()
     path.write_text(json.dumps(data, indent=2) + "\n")
 
 

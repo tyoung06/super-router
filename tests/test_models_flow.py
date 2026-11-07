@@ -124,7 +124,7 @@ def test_the_floor_rows_choices_come_from_it_and_a_new_flag_with_answers_is_refu
     assert (code, out.code) == (2, "flag_refused") and "goes again as it was" in out.message
     code, out, again, worker, _ = _route(conn, skill="writing", answers=str(row["n"]))
     assert code == 0 and log.models_of(again) == {"claude": {"model": HAIKU, "effort": None}}
-    assert _choices(worker)[0] == ("claude", HAIKU, None, 600)
+    assert _choices(worker)[0] == ("claude", HAIKU, None, 3600)
 
 
 # ---------- the choice on every call (decisions 1 and 7) ----------
@@ -133,12 +133,12 @@ def test_a_routed_tasks_choice_reaches_every_call_of_that_agent_and_the_rows_kee
     code, out, row, worker, chat = _route(conn, model_flags=["claude=haiku", "chatgpt=gpt-6-astra"], effort_flags=["claude=low"],
                                           chat=Chat("FIX\n1. [must] Name a source.", "PASS\n1. fixed"))
     assert code == 0 and row["status"] == "done"
-    assert _choices(worker) == [("claude", HAIKU, "low", 600)] * 2  # the do call and the fix round
+    assert _choices(worker) == [("claude", HAIKU, "low", 3600)] * 2  # the do call and the fix round
     assert all(c.model == "gpt-6-astra" and c.layer == "task" for c in chat.choices)  # both checks
     calls = log.calls_for(conn, row["task_id"])
     assert [(c["kind"], c["agent"], c["model"], c["effort"], c["time_limit"]) for c in calls] == [
-        ("do", "claude", HAIKU, "low", 600), ("check", "chatgpt", "gpt-6-astra", None, 600),
-        ("fix", "claude", HAIKU, "low", 600), ("recheck", "chatgpt", "gpt-6-astra", None, 600)]
+        ("do", "claude", HAIKU, "low", 3600), ("check", "chatgpt", "gpt-6-astra", None, 600),
+        ("fix", "claude", HAIKU, "low", 3600), ("recheck", "chatgpt", "gpt-6-astra", None, 600)]
     assert log.models_of(row) == {"claude": {"model": HAIKU, "effort": "low"}, "chatgpt": {"model": "gpt-6-astra", "effort": None}}
 
 
@@ -146,10 +146,10 @@ def test_with_no_choice_every_call_runs_the_layers_defaults(conn):
     set_local()  # the local file of this test: empty
     models.set_default({"skill": "writing"}, "claude", model="opus")
     code, out, row, worker, chat = _route(conn)
-    assert _choices(worker) == [("claude", OPUS, None, 1200)]
+    assert _choices(worker) == [("claude", OPUS, None, 3600)]
     assert [(c.model, c.layer, c.file) for c in chat.choices] == [("gpt-6.1-sol", "agent", "config/agents.json")]
     calls = log.calls_for(conn, row["task_id"])
-    assert (calls[0]["model"], calls[0]["time_limit"], calls[1]["model"]) == (OPUS, 1200, "gpt-6.1-sol")
+    assert (calls[0]["model"], calls[0]["time_limit"], calls[1]["model"]) == (OPUS, 3600, "gpt-6.1-sol")
     assert log.models_of(row) == {}
 
 
@@ -158,7 +158,7 @@ def test_a_relay_stage_reads_its_team_and_stage_defaults(conn):
     models.set_default({"team": "research-build", "role": "check"}, "chatgpt", effort="ultra")
     code, out, row, worker, chat = _relay(conn, "research-build")
     assert code == 0
-    assert _choices(worker) == [("claude", HAIKU, "max", 600)]
+    assert _choices(worker) == [("claude", HAIKU, "max", 3600)]
     assert [(c.model, c.effort, c.layer, c.effort_key) for c in chat.choices] == [
         ("gpt-6.1-sol", "ultra", "agent", "research-build.check")]
 
@@ -260,7 +260,7 @@ def test_the_probes_keep_the_agent_default_whatever_the_layers_say(tmp_path):
     assert claude_worker.WORKER_MODEL == "sonnet"
     assert claude_probe.WORKER_MODEL == files_probe.WORKER_MODEL == web_files_probe.WORKER_MODEL == "sonnet"
     assert safety.claude_search_argv(claude_probe.WORKER_MODEL)[3] == "sonnet"
-    assert claude_worker.default_choice().model == "sonnet" and claude_worker.default_choice().timeout == 600
+    assert claude_worker.default_choice().model == "sonnet" and claude_worker.default_choice().timeout == 3600
 
 
 # ---------- sr show and the JSON ----------
@@ -272,7 +272,7 @@ def test_sr_show_prints_the_models_and_each_calls_model_asked_and_served(conn, c
     assert "models: claude=claude-haiku-5-5 (effort low)" in text
     assert cli.cmd_show(conn=conn, words=[str(row["n"])], roster=ROSTER, history=True) == 0
     text = capsys.readouterr().out
-    assert "  model: claude-haiku-5-5 -> served unknown, limit 600 s, effort low" in text
+    assert "  model: claude-haiku-5-5 -> served unknown, limit 3600 s, effort low" in text
     assert "  model: gpt-6.1-sol -> served unknown, limit 600 s" in text
 
 

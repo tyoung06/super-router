@@ -117,8 +117,8 @@ def test_the_presets_their_chains_and_slots(world):
     slots = {(p, s["name"]): s for p, preset in by.items() for s in preset["slots"]}
     # brief 24 (decision 14): a slot offers only available agents; this world's Cursor check says signed out
     assert slots[("versus", "a")] == {"name": "a", "default": "claude", "allowed": ["claude", "grok", "chatgpt"],
-                                      "project_refuses": ["cursor"]}  # brief 32 (decision 13)
-    assert "cursor" not in slots[("research-build", "build")]["allowed"] and "cursor" not in slots[("vote", "c")]["allowed"]
+                                      "project_refuses": []}  # lift brief 2, row 8: none refused on a project
+    assert "cursor" not in slots[("research-build", "build")]["allowed"]  # this world's Cursor is signed out
     assert by["research-build"]["agents"] == ["grok", "claude", "chatgpt"]
 
 

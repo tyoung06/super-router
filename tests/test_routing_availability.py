@@ -109,6 +109,8 @@ def test_every_skill_with_every_set_of_agents_out(skill, out):
     if isinstance(want, str):
         assert (decision.action, decision.reason, decision.code) == ("return", want, "unavailable")
         return
+    if "cursor" not in out and want[3] == "unchecked":  # lift brief 2, row 8: Cursor checks last when nobody else can
+        want = (want[0], want[1], "cursor", "pending", None)
     got = (decision.agent, decision.reason, decision.checker, decision.check_state, decision.check_note)
     assert decision.action == SEND and got == want
 
@@ -143,8 +145,10 @@ def test_an_overrides_checker_is_todays_pick_when_available_else_decision_4():
     assert (decision.agent, decision.checker) == ("chatgpt", "grok")                  # today's pick: the best checks
     decision = routing.decide(jev("x_social_pulse"), ROSTER, override="chatgpt", available=_table({"grok"}))
     assert (decision.agent, decision.checker) == ("chatgpt", "claude")                # else decision 4's order
-    decision = routing.decide(jev("writing"), ROSTER, override="claude", available=_table({"chatgpt"}))
+    decision = routing.decide(jev("writing"), ROSTER, override="claude", available=_table({"chatgpt", "cursor"}))
     assert (decision.checker, decision.check_note) == (None, _unchecked("chatgpt"))
+    decision = routing.decide(jev("writing"), ROSTER, override="claude", available=_table({"chatgpt"}))
+    assert decision.checker == "cursor"  # lift brief 2, row 8: Cursor last in line
 
 
 def test_with_no_table_handed_a_live_agent_is_available():
@@ -156,8 +160,10 @@ def test_with_no_table_handed_a_live_agent_is_available():
 class Gate:
     """A command's gate (router/availability.py) answering from a table, recording what it was asked."""
 
-    def __init__(self, out=()):
-        self.table, self.asked = _table(set(out)), []
+    def __init__(self, out=(), cursor=False):
+        # lift brief 2, row 8: Cursor checks last in line now; the cases here predate it, so Cursor is out unless a test
+        # asks for it (`cursor=True`). Cursor's own checking is tested in tests/test_lift2_slots.py and _takeover.py.
+        self.table, self.asked = _table(set(out) | (set() if cursor else {"cursor"})), []
 
     def of(self, names, fresh=False):
         self.asked.extend(names)
@@ -199,7 +205,8 @@ def test_the_route_line_names_the_stand_in_and_why():
                         f"({WHY['grok']}).")
 
 
-def test_only_the_skills_candidates_are_checked_never_cursor():
+def test_only_the_skills_candidates_are_checked_cursor_last():
+    # lift brief 2, row 8: Cursor is the checker order's last candidate, so its online check may be asked too
     gate = Gate()
     _route("write two lines about trays", jev("writing"), gate)
-    assert "cursor" not in gate.asked and set(gate.asked) <= {"claude", "chatgpt"}
+    assert set(gate.asked) <= {"claude", "chatgpt", "cursor"} and "grok" not in gate.asked

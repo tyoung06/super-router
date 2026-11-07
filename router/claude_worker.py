@@ -13,7 +13,7 @@ import os
 import subprocess
 from pathlib import Path
 
-from router import media, models, plan_limit, safety
+from router import callrun, commandlog, media, models, plan_limit, safety, sandbox_settings
 
 WORKER_MODEL = "sonnet"
 WORKER_TIMEOUT = 600
@@ -29,6 +29,72 @@ class WorkerError(safety.SafeError):
         super().__init__(message)
         self.code = code
         self.served = served
+
+
+SUBAGENT_LIMIT = "subagent_limit"  # lift brief 3, row 4 (log.REASON_CODES): never taken over, resumed once by Claude
+AGENT_TOOLS = ("Agent", "Task")    # 2.1.319's name for a helper's start, and its old alias (Phase 0's P32)
+DEPTH_ENV = {"CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH": "1"}  # Phase 0's P32/P33: a helper can't start a helper
+
+
+class SubagentWatcher:
+    """Lift brief 3, row 4 (Q13): counts every helper start in the stream (an Agent or Task tool_use, a forwarded nested
+    one too) as it goes. At the start of number max+1 it returns `callrun.SubagentLimit`, which stops the call's group.
+    `pending()`: helpers started in the background that haven't sent their task_notification, so the runner never ends
+    the call at a result event while one still works (Phase 0's P33: helpers run in the background)."""
+
+    def __init__(self, most):
+        self.max, self.used, self.refused = most, 0, 0
+        self._started, self._done = set(), set()
+
+    def __call__(self, line):
+        s = line.strip()
+        if not s.startswith("{"):
+            return None
+        try:
+            event = json.loads(s)
+        except ValueError:
+            return None
+        if not isinstance(event, dict):
+            return None
+        if event.get("type") == "system" and event.get("subtype") == "task_started" and event.get("tool_use_id"):
+            self._started.add(event["tool_use_id"])
+        if event.get("type") == "system" and event.get("subtype") == "task_notification" and event.get("tool_use_id"):
+            self._done.add(event["tool_use_id"])
+        if event.get("type") != "assistant":
+            return None
+        for block in (event.get("message") or {}).get("content") or []:
+            if isinstance(block, dict) and block.get("type") == "tool_use" and block.get("name") in AGENT_TOOLS:
+                if self.used >= self.max:
+                    self.refused = 1
+                    return callrun.SubagentLimit(self.used, self.max)
+                self.used += 1
+        return None
+
+    def pending(self):
+        return len(self._started - self._done)
+
+    def record(self):
+        """Each call's `subagents {used, max, refused}` (row 5)."""
+        return {"used": self.used, "max": self.max, "refused": self.refused}
+
+
+def limit_words(stop):
+    return f"Stopped: {stop.used + 1} sub-agents, your limit is {stop.max}"
+
+
+def limit_error(stop, choice=None):
+    """The WorkerError a `SubagentLimit` becomes: its words, its code, the served record and what the call did before the
+    stop (its commands, its helpers), so the failed row keeps them."""
+    events = _events(stop.stdout or "")
+    error = WorkerError(limit_words(stop), code=SUBAGENT_LIMIT,
+                        served=models.claude_served(events, choice or default_choice()) if events else None)
+    kept = SearchAnswer("", [], served=error.served)
+    kept.commands = commandlog.commands_of(events)
+    kept.page_reads = commandlog.page_reads_of(events)
+    kept.subagents = {"used": stop.used, "max": stop.max, "refused": 1}
+    kept.survivors = []
+    error.answer = kept
+    return error
 
 
 class SearchAnswer(str):
@@ -54,10 +120,10 @@ class Answer(str):
 
 def default_choice():
     """The agent default as the worker runs it when nothing resolved a model (the probes, a direct call)."""
-    return models.Choice("claude", WORKER_MODEL, timeout=WORKER_TIMEOUT)
+    return models.Choice("claude", WORKER_MODEL, timeout=callrun.ceiling_seconds())  # lift brief 1, row 2: the ceiling
 
 
-def run(task, run=subprocess.run, environ=os.environ, files=(), tag=None, search=False, copy=None, choice=None):
+def run(task, run=None, environ=os.environ, files=(), tag=None, search=False, copy=None, choice=None):
     """`files` are (source, relative name) pairs from media.layout; `tag` names the copy folder.
     `search` (only router/search.py decides it) runs the call with WebSearch and nothing else and
     returns a SearchAnswer. With files too (a --web task, rules v2.22) the call runs in the copy folder with Read
@@ -67,11 +133,17 @@ def run(task, run=subprocess.run, environ=os.environ, files=(), tag=None, search
     problems = safety.billing_problems(environ)
     if problems:
         raise WorkerError("refused: " + " ".join(problems))
+    run = run or callrun.runner()  # lift brief 1, row 2: every Claude call goes through the call runner
     choice = choice or default_choice()
     model, effort, timeout = choice.model or WORKER_MODEL, choice.effort, choice.timeout or WORKER_TIMEOUT
-    if copy is not None:  # build brief 28: a file-mode call, with the task's copy as its working folder
-        argv = safety.claude_files_argv(model, write=copy.write, search=copy.search, effort=effort)
-        return _files_answer(_call(run, task, environ, copy.folder, None, argv=argv, timeout=timeout), copy, choice)
+    if copy is not None:
+        try:
+            if getattr(copy, "commands", False) or getattr(copy, "pages", False) or getattr(copy, "subagents", None):
+                return _builder_answer(run, task, environ, copy, choice, model, effort, timeout)  # lift brief 1, rows 4, 6
+            argv = safety.claude_files_argv(model, write=copy.write, search=copy.search, effort=effort)  # brief 28
+            return _files_answer(_call(run, task, environ, copy.folder, None, argv=argv, timeout=timeout), copy, choice)
+        finally:
+            sandbox_settings.remove_cc_temp(copy.folder)  # lift brief 3, row 3: Claude Code's temp folder for the copy
     WORKSPACE.mkdir(exist_ok=True)
     if search and files:
         with media.workspace_copy(tag or "call", files, WORKSPACE) as folder:
@@ -277,7 +349,10 @@ def _files_answer(proc, copy, choice=None):
     its answer unused, when the init event lists a tool beyond the call's own or an MCP server, when another tool's call
     ran (one Claude Code refused, such as a `Bash` it doesn't have, is not a run), or when a file tool that ran named a
     path outside the copy."""
-    allowed = tuple(safety.CLAUDE_FILE_TOOLS if copy.write else safety.CLAUDE_READ_TOOLS) + (("WebSearch",) if copy.search else ())
+    allowed = (tuple(safety.CLAUDE_FILE_TOOLS if copy.write else safety.CLAUDE_READ_TOOLS) + (("WebSearch",) if copy.search else ())
+               + (("Bash",) if getattr(copy, "commands", False) else ())  # lift brief 1: its sandboxed commands
+               + (("WebFetch",) if getattr(copy, "pages", False) else ())  # and its page reads
+               + (AGENT_TOOLS if getattr(copy, "subagents", None) else ()))  # lift brief 3: helpers (2.1.319 lists Task)
     events = _events(proc.stdout)
     problems = init_problems(events, allowed) if events else []
     calls = tool_calls(events)
@@ -309,7 +384,39 @@ def _files_answer(proc, copy, choice=None):
                         tools=[str(t) for t in init.get("tools") or []], served=served)
 
 
-def _call(run, task, environ, cwd, tools, argv=None, timeout=None):
+def _builder_answer(run, task, environ, copy, choice, model, effort, timeout):
+    """Lift brief 1, rows 4 and 6 (rules 2.60, Commands and Web search): a builder call with commands in Claude Code's own
+    sandbox (its settings file and every cache in a fresh scratch folder, removed after) and/or page reads. Through the
+    call runner, the copy and the scratch folder are swept after the group stop. The answer carries the commands and the
+    page reads read from the stream, and any process that outlived the sweep."""
+    scratch = sandbox_settings.make_scratch()
+    try:
+        settings_file = (sandbox_settings.write(scratch, copy.folder, copy.domains or sandbox_settings.domains())
+                         if copy.commands else None)
+        most = getattr(copy, "subagents", None)  # lift brief 3, row 4: the most this call may start, None for off
+        argv = safety.claude_files_argv(model, write=True, search=copy.search, effort=effort, commands=settings_file,
+                                        pages=copy.pages, subagents=most)
+        env = sandbox_settings.env(scratch, safety.claude_env(environ)) if copy.commands else safety.claude_env(environ)
+        watch = None
+        if most is not None:
+            env, watch = {**env, **DEPTH_ENV}, SubagentWatcher(most)
+        swept = callrun.runner(sweep_folders=[copy.folder, scratch]) if getattr(run, "callrun", False) else run
+        try:
+            proc = _call(swept, task, environ, copy.folder, None, argv=argv, timeout=timeout, env=env, watch=watch)
+        except callrun.SubagentLimit as stop:  # Q13: the call stops; its work is lost; Resume once, by Claude
+            raise limit_error(stop, choice) from None
+        answer = _files_answer(proc, copy, choice)
+        events = _events(proc.stdout)
+        answer.commands = commandlog.commands_of(events) if copy.commands else None
+        answer.page_reads = commandlog.page_reads_of(events) if copy.pages else None
+        answer.survivors = list(getattr(proc, "survivors", None) or [])
+        answer.subagents = watch.record() if watch is not None else None
+        return answer
+    finally:
+        sandbox_settings.remove_scratch(scratch)
+
+
+def _call(run, task, environ, cwd, tools, argv=None, timeout=None, env=None, watch=None):
     timeout = timeout or WORKER_TIMEOUT
     try:
         return run(
@@ -318,10 +425,13 @@ def _call(run, task, environ, cwd, tools, argv=None, timeout=None):
             capture_output=True,
             text=True,
             timeout=timeout,
-            env=safety.claude_env(environ),
+            env=env if env is not None else safety.claude_env(environ),
             cwd=cwd,
+            **({"watch": watch} if watch is not None else {}),  # lift brief 3, row 4: only when helpers are on
         )
     except subprocess.TimeoutExpired:
         raise WorkerError(f"claude timed out after {timeout} s") from None
+    except callrun.Stuck as e:  # lift brief 1, row 2 (2.60, Limits): never taken over; Resume once, by Claude
+        raise WorkerError(callrun.stuck_words(e.seconds), code=callrun.STUCK) from None
     except OSError as e:
         raise WorkerError(f"could not start claude ({type(e).__name__})") from None

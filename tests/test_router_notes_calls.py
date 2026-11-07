@@ -100,7 +100,8 @@ def test_a_routed_task_sends_each_agent_its_own_part_first_and_the_judge_line_on
     assert CHATGPT not in do and CLAUDE not in check
     assert all(NOTES.splitlines()[1] not in c["task"] for c in world.label.calls)  # Jev's request carries none
     folder = cli.DB_PATH.parent
-    assert (folder / "tasks" / row["task_id"] / "router-notes.md").read_text() == NOTES  # the task's copy
+    assert cli.notes.copy_of(folder, row)[0] == cli.notes.render(cli.notes.parse(NOTES).sections)  # the task's copy
+    assert (folder / "tasks" / row["task_id"] / "router-notes").is_dir()  # lift brief 1: a folder copy of the pieces
     records = [json.loads(c["context"])["notes"] for c in calls]
     assert records[0] == {"sections": {"all_agents": len(ALL), "claude": len(CLAUDE)}, "judge": False, "planner": False,
                           "chars": len(block(CLAUDE)), "from": row["task_id"]}
@@ -316,13 +317,15 @@ def test_status_holds_the_notes_state_counts_cap_grok_share_and_hash_never_the_t
     notes.PATH.write_text(NOTES)
     code, out, err = world.run("status", "--json")
     doc = json.loads(out)["notes"]
-    assert doc["state"] == "set" and doc["hash"] == notes.digest(NOTES) and doc["max"] == 6000
+    assert doc["state"] == "set" and doc["hash"] == notes.digest(notes.render(notes.parse(NOTES).sections)) and doc["max"] == 8000
     assert doc["sections"] == {"all_agents": len(ALL), "claude": len(CLAUDE), "chatgpt": len(CHATGPT), "grok": len(GROK),
-                               "cursor": len(CURSOR), "planner": len(PLANNER)}
+                               "cursor": len(CURSOR), "planner": len(PLANNER), "judges": 0}  # lift brief 1: Judges
     assert doc["grok"]["share"] == len(ALL) + len(GROK) and ALL not in out
-    notes.PATH.write_text("## Nobody\nx\n")
+    notes.PATH.write_text("## Nobody\nx\n")  # lift brief 1: imported once already, the old file is never read again
+    assert json.loads(world.run("status", "--json")[1])["notes"]["state"] == "set"
+    (notes.PIECES_DIR / "claude.md").write_text("ok\n" + "to" + "ken: " + "0123456789abcdef")  # a key shape in a piece
     doc = json.loads(world.run("status", "--json")[1])["notes"]
-    assert (doc["state"], doc["line"], doc["reason_code"]) == ("invalid", 1, "notes_invalid")
+    assert (doc["state"], doc["line"], doc["reason_code"]) == ("invalid", 2, "notes_key")
 
 
 def test_show_json_gives_the_tasks_copy_and_each_calls_sections(world):

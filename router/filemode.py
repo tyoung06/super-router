@@ -39,6 +39,9 @@ def decide(folder, *, files_ready):
     repo = gitops.inspect(folder)
     if repo.why:
         return Decision(False, repo.why, repo)
+    squatted = copies.root_problem()  # lift brief 3, row 1: a link, another user's or an open copies root
+    if squatted:
+        return Decision(False, squatted, repo)
     too_big = _fits(repo)
     if too_big:
         return Decision(False, too_big, repo)
@@ -54,6 +57,9 @@ def view(folder, *, state_path, version):
     repo = gitops.inspect(folder)
     if repo.why:
         return Decision(False, repo.why, repo)
+    squatted = copies.root_problem()  # lift brief 3, row 1: a link, another user's or an open copies root
+    if squatted:
+        return Decision(False, squatted, repo)
     too_big = _fits(repo)
     if too_big:
         return Decision(False, too_big, repo)

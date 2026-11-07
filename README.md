@@ -13,6 +13,7 @@ You type a task on a local web page (`sr serve`) or in Terminal (`sr route "…"
 - **Or choose for yourself.** Start the text with `@claude`, `@chatgpt`, `@grok` or `@cursor`, and that agent does the work whatever the label. Jev still labels the task to pick who checks it, and if the call stops, it isn't handed to anyone else. You can also pick the skill, or the model each agent uses, for one task.
 - **Memory per chat or project.** Tag a task with a chat or a project, and the agents get what the router remembers there: earlier results, stored and searched on your Mac. On the page, tasks you send in a chat are tagged with it.
 - **Standing instructions.** Router notes are your own instructions, sent first on every agent call: some for all agents, some for one.
+- **Connectors.** Add a server you trust, allow its tools one by one, and a task can read from it before its build, or leave text-only drafts on it after a passed check.
 - **A local page.** `sr serve` starts a page that shows the log and runs the same `sr` commands with buttons. Each agent's light stays in view, each card shows its steps as they run, and everything waiting on you sits in one list.
 
 ## Teams
@@ -110,7 +111,7 @@ Then follow [docs/SETUP.md](docs/SETUP.md): one section per piece, each with the
 - Keys live only in `.env`, which Git never commits.
 - Every result goes through a redactor before it is stored or shown: it masks every `.env` value of 8 characters or more.
 - ChatGPT (Codex) and Cursor run sandboxed: they run no commands and write no files, and Cursor gets only text in its prompt, never a file. When either tool updates, its safety check runs by itself before the tool's next task. An agent that fails stays off on that version, and the page says why.
-- No agent writes in your projects: Claude changes a copy, with no tool that runs a command. A project's tests run in a macOS sandbox with no network and no keys.
+- No agent writes in your projects: Claude changes a copy, and its builder calls run commands only in Claude Code's sandbox (the copy, a short list of package sites, no reads under your home folder), once that sandbox's check passes. A project's tests run in a macOS sandbox with no network and no keys.
 - The router writes in a project only what you land (one commit, which Undo takes back), what you save or add yourself (notes, spec, files, git when you turn on undo), a plan's `docs/PLAN.md` and the handoff notes; it never rewrites git history.
 - **Run is the exception, on purpose:** it starts your own program in its real folder, with no sandbox and no time limit. Only your click or command starts it.
 - The page listens on 127.0.0.1 only, never reads `.env`, and other websites can't drive it.

@@ -39,15 +39,15 @@ def _columns(conn, table):
 
 def test_a_new_log_is_version_20_with_the_new_columns_last():
     c = log.init_db(":memory:")
-    assert c.execute("PRAGMA user_version").fetchone()[0] == log.VERSION == 21
-    assert _columns(c, "tasks")[-2:] == ["models", "auto"]  # brief 34: log 21 adds auto
-    assert _columns(c, "calls")[-3:] == ["model", "effort", "time_limit"]
+    assert c.execute("PRAGMA user_version").fetchone()[0] == log.VERSION == 24
+    assert _columns(c, "tasks")[-6:] == ["models", "auto", "connectors", "playbooks", "instructions", "subagents"]  # brief 34: log 21 adds auto
+    assert _columns(c, "calls")[-6:] == ["model", "effort", "time_limit", "abilities", "commands", "page_reads"]
 
 
 def test_a_version_19_log_is_refused_until_migrated_and_names_what_is_added(tmp_path):
     db = tmp_path / "router.db"
     _v19_log(db)
-    with pytest.raises(log.VersionError, match=r"version 19 log.*sr migrate.*version 21 \(" + log.V20_ADDED + "; " + log.V21_ADDED + r"\)"):
+    with pytest.raises(log.VersionError, match=r"version 19 log.*sr migrate.*version 24 \(" + log.V20_ADDED + "; " + log.V21_ADDED + "; " + log.V22_ADDED + "; " + log.V23_ADDED + "; " + log.V24_ADDED + r"\)"):
         log.init_db(db)
 
 
@@ -55,12 +55,12 @@ def test_the_upgrade_backs_up_then_adds_the_columns_and_reads_every_row_as_befor
     db, backups = tmp_path / "router.db", tmp_path / "backups"
     _v19_log(db)
     done = log.migrate(db, backups, now=WHEN)
-    assert done["added"] == log.UPGRADES[19]["added"] == log.V20_ADDED + "; " + log.V21_ADDED
+    assert done["added"] == log.UPGRADES[19]["added"] == log.V20_ADDED + "; " + log.V21_ADDED + "; " + log.V22_ADDED + "; " + log.V23_ADDED + "; " + log.V24_ADDED
     assert (done["from"], done["rows"], done["calls"], done["highest"]) == (19, 3, 3, 3)
     assert done["backup"].name == "router-v19-2026-10-29.db" and done["backup_check"]["content"] == "same"
     assert done["journal_mode"] == "wal"
     c = log.init_db(db)
-    assert c.execute("PRAGMA user_version").fetchone()[0] == 21
+    assert c.execute("PRAGMA user_version").fetchone()[0] == 24
     assert [r[0] for r in c.execute("SELECT models FROM tasks")] == [None] * 3
     assert [tuple(r) for r in c.execute("SELECT model, effort, time_limit FROM calls")] == [(None, None, None)] * 3
     assert [log.plan_step_of(r) for r in c.execute("SELECT * FROM tasks ORDER BY rowid")][1] == {"plan": "sr-20261029-090001-ab11", "step": 2}
@@ -74,7 +74,7 @@ def test_the_upgrade_backs_up_then_adds_the_columns_and_reads_every_row_as_befor
     assert backup.execute("PRAGMA user_version").fetchone()[0] == 19 and "models" not in _columns(backup, "tasks")
     assert "time_limit" not in _columns(backup, "calls")
     backup.close()
-    with pytest.raises(log.MigrateRefused, match="already a version 21"):
+    with pytest.raises(log.MigrateRefused, match="already a version 24"):
         log.migrate(db, backups, now=WHEN)
 
 
@@ -84,7 +84,7 @@ def test_every_older_upgrade_lands_on_20_with_the_four_columns():
         assert "ADD COLUMN models TEXT" in plan["statements"], from_version
         if from_version != 2:  # version 2 makes its calls table from CALLS_SCHEMA, which already has them
             assert "ADD COLUMN time_limit INTEGER" in plan["statements"] and "ADD COLUMN effort TEXT" in plan["statements"]
-        assert plan["added"].endswith(log.V20_ADDED + "; " + log.V21_ADDED), from_version
+        assert plan["added"].endswith(log.V20_ADDED + "; " + log.V21_ADDED + "; " + log.V22_ADDED + "; " + log.V23_ADDED + "; " + log.V24_ADDED), from_version
 
 
 def test_sr_migrate_prints_the_backup_and_the_columns(tmp_path, capsys):
@@ -93,7 +93,7 @@ def test_sr_migrate_prints_the_backup_and_the_columns(tmp_path, capsys):
     assert cli.cmd_migrate(db_path=db, backups_dir=backups, now=WHEN) == 0
     out = capsys.readouterr().out
     assert "Log: router.db, version 19, 3 rows (highest #3), integrity ok, no open tasks." in out
-    assert f"Upgraded in place: {log.V20_ADDED}; {log.V21_ADDED}, now version 21." in out
+    assert f"Upgraded in place: {log.V20_ADDED}; {log.V21_ADDED}; {log.V22_ADDED}; {log.V23_ADDED}; {log.V24_ADDED}, now version 24." in out
 
 
 def test_add_task_keeps_the_models_choices_and_refuses_a_bad_shape():

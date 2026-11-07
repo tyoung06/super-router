@@ -936,10 +936,11 @@ def test_a_step_by_another_doer_keeps_the_run_and_its_handoff(project, conn, run
     log.add_task(conn, sid, "Write the README.", "cli", CODE, mode="route", project="garden", parent=run["task_id"],
                  plan_step={"plan": plan_row["task_id"], "step": 2})
     lines = []
-    found = cli._auto_file_mode(conn, sid, run["task_id"], "step-2-1-start", "chatgpt", lines.append)
+    # lift brief 2, row 5: ChatGPT and Cursor build in the run's copy now, so "another doer" here is Grok (handoff only)
+    found = cli._auto_file_mode(conn, sid, run["task_id"], "step-2-1-start", "grok", lines.append)
     row = log.get_task(conn, sid)
     assert found["mode"] == "off" and found["run"] == run["task_id"] and log.is_run_step(row)
-    assert context.needs_handoff(row, "chatgpt") and log.is_piece(row)
+    assert context.needs_handoff(row, "chatgpt") and log.is_piece(row)  # a run step returns its sections
 
 
 # ---------- D 34 (step 6, run #156): docs/PLAN.md inside a run (brief 34 D1) ----------

@@ -40,7 +40,7 @@ import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-VERSION = 21  # kept in PRAGMA user_version; a version 1 log has 0
+VERSION = 24  # kept in PRAGMA user_version; a version 1 log has 0
 BUSY_SECONDS = 15  # build brief 22, decision 6: every connection waits this long for another writer before `locked`
 
 STATUSES = ("queued", "sent", "done", "failed", "timed_out", "cancelled", "returned")
@@ -59,7 +59,8 @@ NOT_ASKED_MODES = ("relay", "split", "plan", "auto", "suggest")  # brief 33.1: J
 # `stage` and `reask` are the relay kinds: one `stage` row per stage, a `reask` row when the
 # stage's contract was missed and its agent was asked once more.
 CALL_KINDS = ("do", "check", "fix", "recheck", "stage", "reask",
-              "questions")  # brief 33.4 (decision 3): a plan's stage-1 round that ended in `## Questions`: no longer the stage
+              "questions",  # brief 33.4 (decision 3): a plan's stage-1 round that ended in `## Questions`: no longer the stage
+              "tools")  # the connector brief (row 5): a task's plan call for its connectors, before the build
 # Brief 21, C1 (rules v2.30, Round outputs): main sets this for one command (router/rounds.writer); add_call and
 # finish_call hand it each call that came back with text, after its row is written. None: no files (tests, reads).
 ROUND_WRITER = None
@@ -70,6 +71,7 @@ VERDICTS = ("PASS", "FIX", "BLOCKED", "unreadable")  # brief 29.1 (decision 17):
 # The only reason code: a call that stopped on Claude's or ChatGPT's plan limit (router/plan_limit.py).
 # Any other failure keeps its own text and no code.
 REASON_CODES = ("plan_limit", "process_ended",  # build brief 22: a call whose sr process ended while it ran
+                "stuck",  # lift brief 1, row 2 (2.60, Limits): no stream line for stuck_minutes; resumed by the same agent
                 # build brief 24 (decision 6, C5): a Grok call out at 2N; its answer after the takeover; a call too long
                 # for Grok; a call that failed in the router's own code (never taken over)
                 "overdue", "late", "too_long", "internal_error",
@@ -81,7 +83,10 @@ REASON_CODES = ("plan_limit", "process_ended",  # build brief 22: a call whose s
                 "skipped",
                 # build brief 33.3 (decision 6): the call's stream marked it billed to usage credits; the task stops, Fable
                 # turns off, nothing takes it over and nothing is retried
-                "credits")
+                "credits",
+                # lift brief 3, row 4 (Q13): a builder call stopped when a sub-agent past `subagents_max` started; never
+                # taken over, resumed once by the same agent with the copy put back
+                "subagent_limit")
 # Build brief 21 (rules v2.30, Router for the interface): why a task came back to the owner, on the task row
 # (tasks.reason_code), written by the code that makes the return. A refusal writes no row; its code rides in the JSON only.
 RETURN_CODES = ("needs_label", "no_skill", "no_answer", "not_routed", "needs_tag", "not_live", "files_to_agent",
@@ -89,7 +94,8 @@ RETURN_CODES = ("needs_label", "no_skill", "no_answer", "not_routed", "needs_tag
                 "unavailable",  # build brief 24 (decision 3): make_media without Grok Bot, or no agent for the skill
                 "notes_key",  # brief 30 (decision 4): the router notes kept with the task looked like a key on the send
                 "too_long",  # brief 33 (decision 11): Grok would do it, and the from-block would pass Grok's limit
-                "budget")  # brief 34 (decision 7): a run stopped at its budget (the run row's own code)
+                "budget",  # brief 34 (decision 7): a run stopped at its budget (the run row's own code)
+                "contract_miss")  # the connector brief (row 5): the plan call missed its contract after the re-ask
 HANDOFF_RETURN_CODES = ("handoff_key", "handoff_unreadable", "notes_key")  # what return_for_context takes
 # Brief 29.1 (decision 3): the returns `sr route --skill <key> --answers <n>` may answer: a Jev floor question, and a task Jev
 # labeled with a skill version 2 doesn't route ("Send as <skill>" on its card)
@@ -160,7 +166,11 @@ CREATE TABLE tasks (
     plan            TEXT,
     plan_step       TEXT,
     models          TEXT,
-    auto            TEXT
+    auto            TEXT,
+    connectors      TEXT,
+    playbooks       TEXT,
+    instructions    TEXT,
+    subagents       TEXT
 )
 """
 
@@ -190,7 +200,10 @@ CREATE TABLE calls (
     tests       TEXT,
     model       TEXT,
     effort      TEXT,
-    time_limit  INTEGER
+    time_limit  INTEGER,
+    abilities   TEXT,
+    commands    TEXT,
+    page_reads  TEXT
 )
 """
 
@@ -307,6 +320,52 @@ V20_COLUMNS = V19_COLUMNS + ("models",)
 V20_CALL_COLUMNS = V19_CALL_COLUMNS + ("model", "effort", "time_limit")
 _AUTO_TASK_COLUMN = " ALTER TABLE tasks ADD COLUMN auto TEXT;"
 V21_ADDED = "auto column added to tasks"
+# Version 22 (the connector brief, row 4): a task's chosen connectors with each allowed tool's snapshot at intake, and one
+# row per planned connector call. A connector call is never a `calls` row: `calls.agent` is a roster agent.
+V21_COLUMNS = V20_COLUMNS + ("auto",)
+V21_CALL_COLUMNS = V20_CALL_COLUMNS
+# Version 23 (lift brief 1, row 3): each a fact as it was when the call or task ran, as `calls.served` is: a call's
+# abilities (asked, on, off with why), its commands ({ran, failed, file}) and its page reads; a task's playbooks and its
+# project's CLAUDE.md/AGENTS.md as read at intake; a connector write's preview link (rider 23).
+V22_COLUMNS = V21_COLUMNS + ("connectors",)
+V22_CALL_COLUMNS = V21_CALL_COLUMNS
+_LIFT_TASK_COLUMNS = " ALTER TABLE tasks ADD COLUMN playbooks TEXT; ALTER TABLE tasks ADD COLUMN instructions TEXT;"
+_LIFT_CALL_COLUMNS = (" ALTER TABLE calls ADD COLUMN abilities TEXT; ALTER TABLE calls ADD COLUMN commands TEXT;"
+                      " ALTER TABLE calls ADD COLUMN page_reads TEXT;")
+_LINK_COLUMN = " ALTER TABLE connector_calls ADD COLUMN link TEXT;"
+V23_ADDED = ("playbooks and instructions columns added to tasks; abilities, commands and page_reads columns added to "
+             "calls; link column added to connector_calls")
+# Version 24 (lift brief 3, row 4): a task's sub-agent snapshot at intake ({on, max, source}), as `models` is.
+V23_COLUMNS = V22_COLUMNS + ("playbooks", "instructions")
+V23_CALL_COLUMNS = V22_CALL_COLUMNS + ("abilities", "commands", "page_reads")
+_SUBAGENTS_COLUMN = " ALTER TABLE tasks ADD COLUMN subagents TEXT;"
+V24_ADDED = "subagents column added to tasks"
+CONNECTOR_CALLS_SCHEMA = """
+CREATE TABLE connector_calls (
+    id          INTEGER PRIMARY KEY,
+    task_id     TEXT NOT NULL,
+    k           INTEGER NOT NULL,
+    connector   TEXT NOT NULL,
+    tool        TEXT NOT NULL,
+    kind        TEXT NOT NULL,
+    args        TEXT,
+    state       TEXT NOT NULL,
+    why         TEXT,
+    chars       INTEGER,
+    started_at  TEXT NOT NULL,
+    finished_at TEXT,
+    file        TEXT,
+    result_id   TEXT,
+    link        TEXT
+)
+"""
+CONNECTOR_CALLS_SCHEMA_V22 = CONNECTOR_CALLS_SCHEMA.replace(",\n    link        TEXT", "")  # before lift brief 1
+_CONNECTORS = f" ALTER TABLE tasks ADD COLUMN connectors TEXT; {CONNECTOR_CALLS_SCHEMA.strip()};"
+V22_ADDED = "connectors column added to tasks; connector_calls table added"
+CONNECTOR_KINDS = ("read", "write", "auto", "off")
+# planned → allowed, refused or left_out; a read ends done or failed (or left_out past the data limit); a write ends
+# made, failed or skipped, or waits (`waiting`) for the owner's Run or Skip
+CONNECTOR_STATES = ("allowed", "refused", "left_out", "done", "failed", "made", "skipped", "waiting")
 # What each in-place upgrade adds, by the version it starts from. `call_columns` names the calls
 # table's columns when it already exists, so the check after the upgrade covers its rows too.
 UPGRADES = {
@@ -374,6 +433,15 @@ UPGRADES = {
     20: {"columns": V20_COLUMNS, "call_columns": V20_CALL_COLUMNS,
          "statements": _AUTO_TASK_COLUMN,
          "added": V21_ADDED},
+    21: {"columns": V21_COLUMNS, "call_columns": V21_CALL_COLUMNS,
+         "statements": _CONNECTORS,
+         "added": V22_ADDED},
+    22: {"columns": V22_COLUMNS, "call_columns": V22_CALL_COLUMNS,
+         "statements": _LIFT_TASK_COLUMNS + _LIFT_CALL_COLUMNS + _LINK_COLUMN,
+         "added": V23_ADDED},
+    23: {"columns": V23_COLUMNS, "call_columns": V23_CALL_COLUMNS,
+         "statements": _SUBAGENTS_COLUMN,
+         "added": V24_ADDED},
 }
 for _from in range(2, 9):  # every older log lands on version 10 with the slots and web columns too
     UPGRADES[_from]["added"] += _SLOTS_ADDED
@@ -417,6 +485,16 @@ for _from in range(2, 19):  # ...and on version 20 with models on tasks and mode
 for _from in range(2, 20):  # ...and on version 21 with auto on tasks (brief 34)
     UPGRADES[_from]["statements"] += _AUTO_TASK_COLUMN
     UPGRADES[_from]["added"] += "; " + V21_ADDED
+for _from in range(2, 21):  # ...and on version 22 with connectors and connector_calls (the connector brief)
+    UPGRADES[_from]["statements"] += _CONNECTORS
+    UPGRADES[_from]["added"] += "; " + V22_ADDED
+for _from in range(2, 22):  # ...and on version 23 with lift brief 1's columns; connector_calls is made with `link` already,
+    # and version 2's calls table from CALLS_SCHEMA, which has the call columns
+    UPGRADES[_from]["statements"] += _LIFT_TASK_COLUMNS + ("" if _from == 2 else _LIFT_CALL_COLUMNS)
+    UPGRADES[_from]["added"] += "; " + V23_ADDED
+for _from in range(2, 23):  # ...and on version 24 with the sub-agent snapshot (lift brief 3, row 4)
+    UPGRADES[_from]["statements"] += _SUBAGENTS_COLUMN
+    UPGRADES[_from]["added"] += "; " + V24_ADDED
 
 
 class StateError(Exception):
@@ -488,7 +566,8 @@ def init_db(path):
             return conn
         if version == 0 and not columns:
             # One transaction, so a new log never exists without its version mark.
-            conn.executescript(f"BEGIN; {SCHEMA}; {CALLS_SCHEMA}; {IDEAS_SCHEMA}; PRAGMA user_version = {VERSION}; COMMIT;")
+            conn.executescript(f"BEGIN; {SCHEMA}; {CALLS_SCHEMA}; {IDEAS_SCHEMA}; {CONNECTOR_CALLS_SCHEMA};"
+                               f" PRAGMA user_version = {VERSION}; COMMIT;")
             if not _in_memory(path):
                 conn.execute("PRAGMA journal_mode=WAL")  # set once, outside any transaction; it stays in the file
             return conn
@@ -563,7 +642,8 @@ def runs_preset(row):
 
 def add_task(conn, task_id, task, source, jev, now=None, files=None, mode="route", preset=None, parent=None,
              slots=None, web=False, project=None, chat=None, run=None, owner_label=False, answers=None, from_task=None,
-             idea=None, plan=None, plan_step=None, models=None, auto=None):
+             idea=None, plan=None, plan_step=None, models=None, auto=None, connectors=None, playbooks=None,
+             instructions=None, subagents=None):
     """Log a new task as queued, with Jev's answer. Brief 33 (decision 17): `from_task`, the earlier task it builds from,
     and `idea`, the project idea it was sent from (both checked at intake). `jev` holds status, label, confidence,
     needs_split, tokens and error (see router/jev.py). Who does the task is set by set_route.
@@ -659,6 +739,8 @@ def add_task(conn, task_id, task, source, jev, now=None, files=None, mode="route
             raise ValueError("only a routed or relay task has a chat; never a split or a piece.")
         if not isinstance(chat, str) or not PROJECT_NAME.fullmatch(chat):
             raise ValueError("a chat name is lower case letters, digits and -.")
+    if connectors is not None and (mode not in ("route", "relay") or not isinstance(connectors, dict) or not connectors):
+        raise ValueError("only a routed or relay task has connectors: the names chosen, each with its tools at intake.")
     tokens = jev.get("tokens") or 0
     if not isinstance(tokens, int) or tokens < 0:
         raise ValueError("jev tokens must be a whole number, 0 or more.")
@@ -667,15 +749,20 @@ def add_task(conn, task_id, task, source, jev, now=None, files=None, mode="route
     conn.execute(
         "INSERT INTO tasks (task_id, created_at, updated_at, source, task, jev_status, jev_label,"
         " jev_confidence, jev_needs_split, jev_tokens, jev_error, status, files, mode, preset, parent, slots, web,"
-        " project, chat, pid, run_started_at, from_task, idea, plan, plan_step, models, auto)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        " project, chat, pid, run_started_at, from_task, idea, plan, plan_step, models, auto, connectors, playbooks,"
+        " instructions, subagents)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (task_id, stamp, stamp, source, task, jev["status"], jev.get("label"), jev.get("confidence"),
          jev.get("needs_split"), tokens, jev.get("error"), json.dumps(list(files)) if files else None, mode, preset,
          parent, json.dumps(slots) if slots is not None else None, 1 if web else None, project, chat, pid, started,
          from_task, idea, json.dumps(plan, ensure_ascii=False) if plan is not None else None,
          json.dumps(plan_step) if plan_step is not None else None,
          json.dumps(models, sort_keys=True) if models is not None else None,
-         json.dumps(auto, ensure_ascii=False) if auto is not None else None),
+         json.dumps(auto, ensure_ascii=False) if auto is not None else None,
+         json.dumps(connectors, ensure_ascii=False, sort_keys=True) if connectors is not None else None,
+         json.dumps(playbooks, ensure_ascii=False) if playbooks is not None else None,  # lift brief 1, row 10
+         json.dumps(instructions, ensure_ascii=False) if instructions is not None else None,  # row 9
+         json.dumps(subagents, sort_keys=True) if subagents is not None else None),  # lift brief 3, row 4
     )
     if answers is not None:  # brief 22 (decision 2): one write, the new row and the floor row's answered_by
         cur = conn.execute("UPDATE tasks SET answered_by = ? WHERE task_id = ? AND status = 'returned'"
@@ -766,6 +853,45 @@ def plan_of(row):
     """Brief 33.1 (decision 19): a plan task's record (router/plan.py) as a dict, or None."""
     raw = row["plan"] if "plan" in row.keys() else None
     return json.loads(raw) if raw else None
+
+
+def connectors_of(row):
+    """The connector brief (row 5): a task's connectors as chosen at intake ({name: {"tools": {tool: snapshot}}}), or
+    None for a task sent without one (and every row from before log version 22)."""
+    raw = row["connectors"] if "connectors" in row.keys() else None
+    return json.loads(raw) if raw else None
+
+
+def add_connector_call(conn, task_id, connector, tool, kind, args, *, state, why=None, now=None):
+    """One planned connector call's row, numbered k from 1 per task in plan order. Returns k."""
+    _allowed("kind", kind, CONNECTOR_KINDS, required=True)
+    _allowed("state", state, CONNECTOR_STATES, required=True)
+    k = conn.execute("SELECT COALESCE(MAX(k), 0) + 1 FROM connector_calls WHERE task_id = ?", (task_id,)).fetchone()[0]
+    conn.execute("INSERT INTO connector_calls (task_id, k, connector, tool, kind, args, state, why, started_at)"
+                 " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                 (task_id, k, connector, tool, kind, json.dumps(args, ensure_ascii=False, sort_keys=True), state, why,
+                  _iso(now)))
+    conn.commit()
+    return k
+
+
+def finish_connector_call(conn, task_id, k, *, state, why=None, chars=None, file=None, result_id=None, link=None,
+                          now=None):
+    """A connector call's ending: its state, why, size, data file and (a write) the server's id."""
+    _allowed("state", state, CONNECTOR_STATES, required=True)
+    cur = conn.execute("UPDATE connector_calls SET state = ?, why = COALESCE(?, why), chars = COALESCE(?, chars),"
+                       " file = COALESCE(?, file), result_id = COALESCE(?, result_id), link = COALESCE(?, link),"
+                       " finished_at = ? WHERE task_id = ? AND k = ?",
+                       (state, why, chars, file, result_id, link, _iso(now), task_id, k))
+    if cur.rowcount != 1:
+        conn.rollback()
+        raise StateError(f"{task_id}: no connector call {k}")
+    conn.commit()
+
+
+def connector_calls_for(conn, task_id):
+    """A task's connector calls, in plan order."""
+    return conn.execute("SELECT * FROM connector_calls WHERE task_id = ? ORDER BY k", (task_id,)).fetchall()
 
 
 def auto_of(row):
@@ -1489,7 +1615,7 @@ def stamp(now=None):
 def add_call(conn, call_id, task_id, kind, agent, status="sent", *, text=None, verdict=None, url=None,
              run_uuid=None, now=None, stage=None, role=None, reason_code=None, resume_of=None, search=None,
              fallback_of=None, context=None, memory=None, served=None, tests=None, sent_at=None, model=None, effort=None,
-             time_limit=None):
+             time_limit=None, abilities=None, commands=None, page_reads=None):
     """Log one agent call. A Grok call is `sent` and finished later (finish_call); a Claude call
     returns at once, so it is written already finished, in one go. A `stage` or `reask` call
     (relay) carries its stage number and role; no other kind does. A failed call may carry a
@@ -1519,8 +1645,11 @@ def add_call(conn, call_id, task_id, kind, agent, status="sent", *, text=None, v
     if context is not None:  # brief 30 (decision 9): a call that carried router notes alone has `notes` and no project
         # brief 33 (decision 9): and a call that carried a from-block alone has `from`
         if not isinstance(context, dict) or not (context.get("project") or isinstance(context.get("notes"), dict)
-                                                 or isinstance(context.get("from"), dict)):
-            raise ValueError("a call's context record names its project, or holds its router notes or from record.")
+                                                 or isinstance(context.get("from"), dict)
+                                                 or isinstance(context.get("connectors"), dict)  # the connector brief
+                                                 or isinstance(context.get("playbooks"), dict)):  # lift brief 1, row 10
+            raise ValueError("a call's context record names its project, or holds its router notes, from record or "
+                             "connector data.")
         context = json.dumps(context, sort_keys=True)
     if memory is not None:
         if not isinstance(memory, dict) or not memory.get("tag"):
@@ -1562,11 +1691,11 @@ def add_call(conn, call_id, task_id, kind, agent, status="sent", *, text=None, v
     conn.execute(  # brief 29.1 (issue 8): a call written once it ended keeps the time it was sent (`sent_at`)
         "INSERT INTO calls (call_id, task_id, kind, agent, status, sent_at, finished_at, run_uuid, text, verdict, url,"
         " stage, role, reason_code, resume_of, search, fallback_of, context, memory, served, tests, model, effort,"
-        " time_limit)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        " time_limit, abilities, commands, page_reads)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (call_id, task_id, kind, agent, status, sent_at or stamp, None if status == "sent" else stamp, run_uuid,
          text, verdict, url, stage, role, reason_code, resume_of, search, fallback_of, context, memory, served, tests,
-         model, effort, time_limit),
+         model, effort, time_limit, _json_or_none(abilities), _json_or_none(commands), _json_or_none(page_reads)),
     )
     conn.commit()
     if ROUND_WRITER is not None and status != "sent" and text is not None:
@@ -1634,6 +1763,62 @@ def context_of(call):
     except (KeyError, IndexError):
         return None
     return json.loads(raw) if raw else None
+
+
+def _json_or_none(value):
+    return json.dumps(value, ensure_ascii=False, sort_keys=True) if value is not None else None
+
+
+def _json_column(row, name):
+    """A JSON column's value, or None (a row from before the column)."""
+    try:
+        raw = row[name]
+    except (KeyError, IndexError):
+        return None
+    return json.loads(raw) if raw else None
+
+
+def call_abilities_of(call):
+    """Lift brief 1, row 3: a call's abilities as it ran ({role, asked, on, off}), or None (before log version 23)."""
+    return _json_column(call, "abilities")
+
+
+def call_commands_of(call):
+    """Lift brief 1, row 4: a call's commands ({ran, failed, file}), or None."""
+    return _json_column(call, "commands")
+
+
+def call_page_reads_of(call):
+    """Lift brief 1, row 6: a call's page reads ([{url, chars}]), or None."""
+    return _json_column(call, "page_reads")
+
+
+def set_task_instructions(conn, task_id, record):
+    """Lift brief 1, row 9: the project's CLAUDE.md and AGENTS.md as read at intake ([{file, chars, sha256}])."""
+    conn.execute("UPDATE tasks SET instructions = ? WHERE task_id = ?", (_json_or_none(record), task_id))
+    conn.commit()
+
+
+def set_task_playbooks(conn, task_id, record):
+    """Lift brief 1, row 10: the task's playbooks as of intake ([{name, sha256, chars}])."""
+    conn.execute("UPDATE tasks SET playbooks = ? WHERE task_id = ?", (_json_or_none(record), task_id))
+    conn.commit()
+
+
+def playbooks_of(row):
+    """Lift brief 1, row 10: a task's playbooks as of intake ([{name, sha256, …}]), or None."""
+    return _json_column(row, "playbooks")
+
+
+def subagents_of(row):
+    """Lift brief 3, row 4: a task's sub-agent snapshot at intake ({on, max, source}), or None (before log version 24,
+    or a task that takes none: it reads off)."""
+    return _json_column(row, "subagents") if "subagents" in row.keys() else None
+
+
+def instructions_of(row):
+    """Lift brief 1, row 9: a task's project instructions as read at intake ([{file, chars, sha256, sent}]), or None."""
+    return _json_column(row, "instructions")
 
 
 def call_memory_of(call):
@@ -2072,6 +2257,7 @@ def _upgrade_in_place(db_path, backups_dir, now, from_version):
     if checked is None:
         backup.unlink(missing_ok=True)
         raise MigrateRefused(f"the backup copy didn't match the log, so it was removed. {db_path.name} was not changed.")
+    fold_wal(backup)  # lift brief 1, rider 32: the read-back left -shm and -wal beside the copy
 
     conn = connect(db_path)
     try:
@@ -2098,6 +2284,20 @@ def _counts(conn, columns, call_columns):
     highest = conn.execute("SELECT COALESCE(MAX(rowid), 0) FROM tasks").fetchone()[0]
     calls = conn.execute("SELECT COUNT(*) FROM calls").fetchone()[0] if call_columns else 0
     return rows, highest, calls, _content_hash(conn, columns, call_columns)
+
+
+def fold_wal(path):
+    """Lift brief 1, rider 32 (friction note 32): a backup copy left as one file. Its WAL is checkpointed into it, it is
+    set to the rollback journal, and any -shm or -wal still beside it is removed (a read of the copy makes them)."""
+    path = Path(path)
+    c = sqlite3.connect(path)
+    try:
+        c.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        c.execute("PRAGMA journal_mode=DELETE")
+    finally:
+        c.close()
+    for suffix in ("-wal", "-shm"):
+        path.with_name(path.name + suffix).unlink(missing_ok=True)
 
 
 def _check_backup(backup, version, columns, call_columns, expected):

@@ -322,6 +322,11 @@ def test_main_runs_the_probe_with_the_configs_model_and_no_log(monkeypatch, tmp_
     from router import files_probe
     monkeypatch.setattr(files_probe, "probe", lambda **kw: files_probe.Result(
         [files_probe.Check(files_probe.RAN_TO_THE_END, True)], "2.1.301", 1.0))
+    # Lift brief 1 (rows 4 and 6): and Claude's commands and page-read checks, faked to pass here too
+    from router import commands_probe, pages_probe, subagents_probe
+    for _mod in (commands_probe, pages_probe, subagents_probe):  # lift brief 3, row 3: sr probe runs it too
+        monkeypatch.setattr(_mod, "probe", lambda **kw: files_probe.Result([files_probe.Check("claude ran to the end", True)],
+                                                                          "2.1.301", 1.0))
     assert cli.main(["probe"], platform="darwin") == 0
     assert prepared == [True]
     assert seen["model"] == "gpt-6.1-sol" and seen["env_path"] == env_file and seen["home"] == Path.home()

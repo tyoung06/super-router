@@ -98,7 +98,8 @@ def test_a_relay_task_with_no_flag_is_byte_identical_to_before_slots(name):
     states = [(c["agent"], json.loads(c["search"])["state"] if c["search"] else None) for c in now["calls"]]
     assert all(state == {"claude": "off (probe not passed)", "chatgpt": "allowed", "grok": None}[agent]
                for agent, state in states)
-    assert [{k: v for k, v in c.items() if k not in ("search", "context", "memory", "served", "round_file", "tests", "model", "effort", "time_limit", "auto")}
+    assert [{k: v for k, v in c.items() if k not in ("search", "context", "memory", "served", "round_file", "tests", "model", "effort", "time_limit", "auto",
+                                                       "abilities", "commands", "page_reads")}  # lift brief 1's columns
             for c in now["calls"]] == [{k: v for k, v in c.items() if k != "search"} for c in before["calls"]]
     assert all(c["context"] is None for c in now["calls"])  # brief 18: no --project, so no context record
     assert all(c["memory"] is None for c in now["calls"])  # brief 19: no tag, so no memory record
@@ -111,7 +112,8 @@ def test_a_relay_task_with_no_flag_is_byte_identical_to_before_slots(name):
         if c["agent"] == "grok":
             assert (c["model"], c["effort"], c["time_limit"]) == (None, None, None)
         else:
-            assert (c["model"], c["effort"], c["time_limit"]) == ({"claude": "claude-sonnet-5-5", "chatgpt": "gpt-6.1-sol"}[c["agent"]], None, 600)
+            assert (c["model"], c["effort"], c["time_limit"]) == ({"claude": "claude-sonnet-5-5", "chatgpt": "gpt-6.1-sol"}[c["agent"]], None,
+                                                                  {"claude": 3600, "chatgpt": 600}[c["agent"]])  # lift brief 1: Claude's ceiling
     assert now["out"] == before["out"] and now["code"] == before["code"]
     slots = now["task"].pop("slots")
     now["task"].pop("web")
@@ -124,6 +126,10 @@ def test_a_relay_task_with_no_flag_is_byte_identical_to_before_slots(name):
     assert [now["task"].pop(k) for k in ("plan", "plan_step")] == [None, None]  # brief 33.1's columns: not a plan or step
     assert now["task"].pop("models") is None  # brief 33.3's column: no --model on the task
     assert now["task"].pop("auto") is None  # brief 34's column: not a run
+    assert now["task"].pop("connectors") is None  # the connector brief's column: no connector
+    assert [now["task"].pop(k) for k in ("playbooks", "instructions")] == [None, None]  # lift brief 1's: none here
+    assert json.loads(now["task"].pop("subagents")) == {"on": False, "max": 3, "source": "setting"}  # lift brief 3's
+    assert all(c["commands"] is None and c["page_reads"] is None for c in now["calls"])  # lift brief 1: off a project
     assert now["task"] == before["task"]  # every column the row had before; D1 adds the full slot map
     assert json.loads(slots) == presets.slot_map(LOADED.presets[relay_snapshot.SCENARIOS[name][0]])
 

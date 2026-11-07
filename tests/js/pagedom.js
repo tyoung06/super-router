@@ -164,3 +164,25 @@ export async function loadPage({ answers = {} } = {}) {
     settle: async () => { for (let i = 0; i < 12; i += 1) { await new Promise((r) => setImmediate(r)); timers.splice(0).forEach((f) => f()); } },
     key: (key, target = doc.activeElement) => { const n = target || doc.body; return n.fire("keydown", { key, code: key, shiftKey: false, altKey: false, metaKey: false, ctrlKey: false, isComposing: false }); } };
 }
+
+// Lift brief 1, rider 41 (Cleanup 2's note 11): a failing check on a fake node names the node by its path and quotes its
+// text alone, never printing the whole page as assert.equal would.
+export function pathOf(node) {
+  const parts = [];
+  for (let n = node; n; n = n.parent) {
+    if (n.tag === "#text") continue;
+    const id = n.attrs && n.attrs.id ? `#${n.attrs.id}` : "";
+    const cls = !id && n.attrs && n.attrs.class ? `.${String(n.attrs.class).trim().split(/\s+/)[0]}` : "";
+    parts.unshift(`${n.tag}${id}${cls}`);
+  }
+  return parts.join(" > ");
+}
+
+export function assertText(node, expected, message = "") {
+  const got = node ? node.textContent : null;
+  if (got === expected) return;
+  const quote = (v) => (v == null ? String(v) : JSON.stringify(v.length > 200 ? `${v.slice(0, 200)}…` : v));
+  const err = new Error(`${message ? `${message}: ` : ""}${node ? pathOf(node) : "no node"} reads ${quote(got)}, not ${quote(expected)}`);
+  err.name = "AssertionError";
+  throw err;
+}

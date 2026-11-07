@@ -47,16 +47,21 @@ def project_refusal(conn, project, *, open_rule=True):
     return None
 
 
-def build_slot_refusal(preset, project):
-    """Brief 28 (decision 3): why a relay task's filled build slots can't run on this project, or None. Only Claude
-    changes project files, so on a project whose folder is a git repository's top level (file mode's ground) a build or
-    revise stage given to another agent is refused before any row."""
-    if getattr(preset, "has_reviews", False):  # brief 29.1 (decision 9): versus's ChatGPT build is the router's to write
+def build_slot_refusal(preset, project, *, only_claude=False):
+    """Brief 28 (decision 3): why a relay task's filled build slots can't run on this project, or None, on a project whose
+    folder is a git repository's top level (file mode's ground), before any row. Lift brief 2, row 5: ChatGPT and Cursor
+    build there (in their copy, or from the file view), so only Grok is refused, in its own words; `only_claude` keeps
+    brief 28's rule for a plan task, whose calls are Claude's."""
+    if getattr(preset, "has_reviews", False):  # brief 29.1 (decision 9): versus's own rule (versusfiles.slot_refusal)
         return None
+    folder = projects.folder_of(project)
+    if not only_claude:
+        if folder is None or not gitops.inspect(folder).git:
+            return None
+        return grok_builder_refusal(preset, file_mode=True)
     agents = sorted({s.agent for s in preset.stages if s.role in filecalls.BUILD_ROLES and s.agent != "claude"})
     if not agents:
         return None
-    folder = projects.folder_of(project)
     if folder is None or not gitops.inspect(folder).git:
         return None
     return (f"the build slot is {', '.join(agents)} on {project}, a project with git: only Claude changes project files "
@@ -130,9 +135,6 @@ def piece_slots_refusal(piece, *, project, conn, roster, loaded, available, send
         return "slot_refused", refused[0].rstrip(".")
     if project is None:
         return None
-    held = presets.project_held(filled)  # brief 32 (decision 13): Cursor only in redteam's attack slots on a project
-    if held:
-        return "slot_refused", f"cursor in slot {', '.join(held)} on a project piece is refused (rules v2.28, Cursor)"
     found = build_slot_refusal(presets.project_shape(filled), project)
     return ("slot_refused", found) if found else None
 
@@ -172,12 +174,22 @@ def piece_refusal(piece, *, project, conn, roster, loaded, available, send_paths
         return "too_long", refused
     if project is None:
         return None
-    held = presets.project_held(filled)  # brief 32 (decision 13)
-    if held:
-        return "tag_refused", (f"--project with cursor in slot {', '.join(held)} is refused: a Cursor slot on a --project "
-                               "task (rules v2.28, Cursor)")
     found = project_refusal(conn, project, open_rule=False)
     if found:
         return found
     refused = build_slot_refusal(filled, project)
     return ("slot_refused", refused) if refused else None
+
+
+def grok_builder_refusal(preset, *, file_mode):
+    """Lift brief 2, row 5 [my call]: Grok in a builder slot of a file-mode project is refused at intake: its prompt limit
+    can't hold a file view, and it never runs in a copy. None when no builder stage is Grok's, or off file mode."""
+    if not file_mode or preset is None:
+        return None
+    from router import filecalls  # kept local: filecalls reads the log
+    for stage in preset.stages:
+        if stage.agent == "grok" and stage.role in filecalls.BUILD_ROLES + (filecalls.INTEGRATE_ROLE,):
+            slot = next((s.name for s in preset.slots if stage.n in s.stages), None)
+            return (f"Grok can't build on a file-mode project (slot {slot or stage.n}): its prompt limit can't hold a "
+                    "file view, and it never runs in a copy; put Claude, ChatGPT or Cursor there")
+    return None

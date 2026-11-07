@@ -53,7 +53,7 @@
   "substitute": null,
   "agent": null,
   "checker": null,
-  "reason": "it is returned; only a task stopped by a plan limit or by a process that ended can be resumed"
+  "reason": "it is returned; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
  },
  "pid": null,
  "run_started_at": null,
@@ -70,8 +70,8 @@
  "no_split": null,
  "piece_of": null,
  "router_notes": {
-  "hash": "8b61a57199701a87",
-  "chars": 330,
+  "hash": "bd85c712a264ce2e",
+  "chars": 399,
   "file": "tasks/sr-20261019-112200-001f/router-notes.md"
  },
  "spec": null,
@@ -94,6 +94,9 @@
  "questions": null,
  "models": null,
  "auto": null,
+ "connectors": null,
+ "instructions": null,
+ "playbooks": null,
  "calls": [],
  "handoff": null,
  "memory_stored": [],

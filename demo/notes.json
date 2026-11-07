@@ -11,18 +11,88 @@
    "chatgpt": 49,
    "grok": 50,
    "cursor": 25,
-   "planner": 48
+   "planner": 48,
+   "judges": 57
   },
-  "total": 330,
-  "max": 6000,
+  "total": 399,
+  "max": 8000,
+  "pieces": [
+   {
+    "key": "all_agents",
+    "title": "All agents",
+    "file": "all-agents.md",
+    "chars": 58,
+    "max": 8000,
+    "hash": "ffb3f67acd5d4662"
+   },
+   {
+    "key": "claude",
+    "title": "Claude",
+    "file": "claude.md",
+    "chars": 25,
+    "max": 8000,
+    "hash": "b203c9dff937e4d2"
+   },
+   {
+    "key": "chatgpt",
+    "title": "ChatGPT",
+    "file": "chatgpt.md",
+    "chars": 49,
+    "max": 8000,
+    "hash": "c458bd8afe26231f"
+   },
+   {
+    "key": "grok",
+    "title": "Grok",
+    "file": "grok.md",
+    "chars": 50,
+    "max": 8000,
+    "hash": "5e161ad6b6ae27f1"
+   },
+   {
+    "key": "cursor",
+    "title": "Cursor",
+    "file": "cursor.md",
+    "chars": 25,
+    "max": 8000,
+    "hash": "c0e7dbee8086c7a4"
+   },
+   {
+    "key": "planner",
+    "title": "Planner",
+    "file": "planner.md",
+    "chars": 48,
+    "max": 8000,
+    "hash": "8b46c4893506eacd"
+   },
+   {
+    "key": "judges",
+    "title": "Judges",
+    "file": "judges.md",
+    "chars": 57,
+    "max": 8000,
+    "hash": "17e7710c297869ac"
+   }
+  ],
   "grok": {
    "share": 108,
    "limit": 3662,
-   "line": "Grok gets these only on a call they fit."
+   "line": "Grok gets these only on a call they fit.",
+   "warning": null
   },
-  "hash": "8b61a57199701a87",
+  "imported_at": null,
+  "hash": "bd85c712a264ce2e",
   "default": false,
-  "text": "## All agents\n<a line every agent follows, such as how you like answers>\n\n## Claude\n<a line for Claude alone>\n\n## ChatGPT\n<a line for ChatGPT alone, such as how it checks>\n\n## Grok\n<a line for Grok Bot alone, such as what it names>\n\n## Cursor\n<a line for Cursor alone>\n\n## Planner\n<how you like a task split and its teams picked>\n",
-  "path": "config/router-notes.md"
+  "text": "## All agents\n<a line every agent follows, such as how you like answers>\n\n## Claude\n<a line for Claude alone>\n\n## ChatGPT\n<a line for ChatGPT alone, such as how it checks>\n\n## Grok\n<a line for Grok Bot alone, such as what it names>\n\n## Cursor\n<a line for Cursor alone>\n\n## Planner\n<how you like a task split and its teams picked>\n\n## Judges\n<a rule for every check and review; it may make a [must]>\n",
+  "path": "config/router-notes/",
+  "texts": {
+   "all_agents": "<a line every agent follows, such as how you like answers>",
+   "claude": "<a line for Claude alone>",
+   "chatgpt": "<a line for ChatGPT alone, such as how it checks>",
+   "grok": "<a line for Grok Bot alone, such as what it names>",
+   "cursor": "<a line for Cursor alone>",
+   "planner": "<how you like a task split and its teams picked>",
+   "judges": "<a rule for every check and review; it may make a [must]>"
+  }
  }
 }

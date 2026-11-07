@@ -75,7 +75,8 @@ def test_with_claude_not_available_chatgpt_does_it_and_claude_checks():
         return availability.Availability(True, None, None)
     decision = routing.decide(jev_at("writing", 0.2), ROSTER, tagged=True, available=table)
     assert (decision.skill, decision.skill_source, decision.agent) == ("follow_up", "router", "chatgpt")
-    assert decision.reason.startswith("stand-in for claude") and decision.checker is None  # nobody else may check
+    assert decision.reason.startswith("stand-in for claude") and decision.checker == "cursor"  # lift brief 2, row 8:
+    # Cursor checks last in line (before, nobody else could)
     both = routing.decide(jev_at("writing", 0.2), ROSTER, tagged=True)
     assert (both.agent, both.checker, both.check_state) == ("claude", "chatgpt", "pending")
 

@@ -22,7 +22,7 @@ from datetime import datetime, timezone
 from dataclasses import dataclass
 from pathlib import Path
 
-from router import checking, safety
+from router import callrun, checking, safety
 
 WORKER_TIMEOUT = 600      # the number the Claude worker uses (choice 6)
 STATUS_TIMEOUT = 10       # `agent status` and `agent --version`: local reads, never a model call (decision 9)
@@ -188,18 +188,21 @@ def remove_scratch(scratch):
     shutil.rmtree(scratch, ignore_errors=True)
 
 
-def call(prompt, *, model, run=subprocess.run, environ=os.environ, call_id="call", parent=None):
+def call(prompt, *, model, run=None, environ=os.environ, call_id="call", parent=None):
     """One `agent -p` from a fresh scratch folder: the raw outcome, not yet judged (the probe judges its own way).
     stdin is closed, so the command can never wait on a prompt. The folder is removed whatever happened. `parent`: the
     probe's own folder to make it in (brief 32, R0); a task's call is always made in the system's temporary folder."""
+    run = run or callrun.runner()  # lift brief 1, row 2: every Cursor call goes through the call runner
     scratch = scratch_folder(call_id, parent=parent)
     try:
         args = argv(model, scratch, prompt)
         try:
             proc = run(args, cwd=scratch, env=safety.cursor_env(environ), stdin=subprocess.DEVNULL,
-                       capture_output=True, text=True, timeout=WORKER_TIMEOUT)
+                       capture_output=True, text=True, timeout=ceiling())
         except subprocess.TimeoutExpired as e:
             raise _timed_out(e, model) from None
+        except callrun.Stuck as e:  # lift brief 1, row 2 (2.60, Limits): never taken over; Resume once, by Cursor
+            raise WorkerError(callrun.stuck_words(e.seconds), code=callrun.STUCK) from None
         except OSError as e:
             raise WorkerError(f"could not start agent ({type(e).__name__})") from None
         stdout, stderr = proc.stdout or "", proc.stderr or ""
@@ -208,12 +211,17 @@ def call(prompt, *, model, run=subprocess.run, environ=os.environ, call_id="call
         remove_scratch(scratch)
 
 
+def ceiling():
+    """Lift brief 1, row 2 (2.60, Limits): a Cursor call stops at `call_ceiling_minutes`, as a Claude call does."""
+    return callrun.ceiling_seconds()
+
+
 def _timed_out(error, model):
     """Cleanup 1 (2.0a): what a timeout holds, kept as a finished call's stream is, the record marked `partial`; the call
     still fails. subprocess.run's TimeoutExpired gives the output read so far as bytes, even in text mode. None held: the
     failure as it always was."""
     held = error.stdout.decode("utf-8", "replace") if isinstance(error.stdout, bytes) else (error.stdout or "")
-    words = f"cursor timed out after {WORKER_TIMEOUT} s"
+    words = f"cursor timed out after {ceiling()} s"
     if not held:
         return WorkerError(words)
     return WorkerError(f"{words}; its partial stream is kept", served={**served_record(parse(held), model), "partial": True},
@@ -383,7 +391,7 @@ def judge(outcome, asked):
     return CursorAnswer(text, served, stream=outcome.stdout)
 
 
-def run(prompt, *, model, run=subprocess.run, environ=os.environ, call_id="call", files=(), tag=None):
+def run(prompt, *, model, run=None, environ=os.environ, call_id="call", files=(), tag=None):
     """One Cursor call: the prompt as wrap() made it (the opener first), the pinned model, the scratch folder named
     by the call id. Refused before any call: a billing switch, no pinned model, files, a prompt that does not open
     with the scope paragraph, a prompt past PROMPT_LIMIT characters. Returns a CursorAnswer with `served`."""

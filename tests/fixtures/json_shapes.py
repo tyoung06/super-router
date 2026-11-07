@@ -41,12 +41,24 @@ TASK = {
     "questions": (DICT, NULL), "text_only": BOOL, "save_spec": (DICT, NULL),  # brief 33.4 (decisions 8 and 14)
     "models": (DICT, NULL),  # brief 33.3 (decision 4): the task's own model choices, or null
     "auto": (DICT, NULL),  # brief 34 (decision 14): a run's plan, steps, budget, calls used, stop and copy, or null
+    "connectors": (DICT, NULL),  # the connector brief (row 7): TASK_CONNECTORS, or null without a connector
+    "instructions": (LIST, NULL), "playbooks": (LIST, NULL),  # lift brief 1, rows 9 and 10: as read at intake
 }
+# The connector brief (row 7): a task's connectors and each planned call
+CONNECTOR_CALL = {"k": INT, "connector": STR, "tool": STR, "kind": STR, "state": STR, "why": (STR, NULL), "args": DICT,
+                  "chars": (INT, NULL), "fetched_at": (STR, NULL), "data_file": (STR, NULL), "result_id": (STR, NULL), "link": (STR, NULL),
+                  "draft": (DICT, NULL)}  # row 9: a write's block of the form (account, time)
+TASK_CONNECTORS = {"names": LIST, "calls": [CONNECTOR_CALL], "risk": (STR, NULL)}
+# ...and status's `connectors`: each connector, never a key
+CONNECTOR_TOOL = {"name": STR, "kind": STR, "read_only": BOOL, "drifted": (STR, NULL), "description": (STR, NULL)}
+CONNECTOR = {"name": STR, "state": (STR, NULL), "why": (STR, NULL), "has_key": BOOL, "key_name": (STR, NULL),
+             "checked_at": (STR, NULL), "drift": LIST, "tools": [CONNECTOR_TOOL]}
 NEXT_CHIP = TASK["next"][0]
 PROBE = (DICT, NULL)
 AGENT = {"name": STR, "live": BOOL, "configured": BOOL, "online": (BOOL, NULL), "checked_at": (STR, NULL),
          "reason": (STR, NULL), "model": (STR, NULL), "served_model": (STR, NULL), "version": (STR, NULL), "probe": PROBE,
          "calls_this_week": INT,
+         "abilities": (DICT, NULL),  # lift brief 1, row 3: each builder ability and its proof; None for Grok
          "available": BOOL, "why": (STR, NULL), "why_code": (STR, NULL)}  # brief 24 (decision 14)
 SLOT = {"name": STR, "default": STR, "allowed": LIST,
         "project_refuses": LIST}  # brief 32 (decision 13): the agents a --project task refuses in this slot
@@ -90,12 +102,24 @@ STATUS = {
     "projects": LIST, "chats": LIST, "drop_folder": (STR, NULL), "serve_port": INT,
     "projects_root": STR,  # brief 26 (decision 8): as written, ~/Projects when absent
     "git": {"installed": BOOL, "version": (STR, NULL)},  # brief 28 (decision 19)
+    "connectors": {"list": [CONNECTOR], "problem": (STR, NULL)},  # the connector brief (row 7)
+    "command_domains": {"list": LIST, "changes": LIST},  # lift brief 1, row 11 (a list of site names)
+    "codex_features": {"unknown": LIST, "read": BOOL},  # lift brief 2, row 7 (C3): a feature Codex added, turned off
+    "copies": {"root": (STR, NULL), "ok": BOOL, "why": (STR, NULL)},  # lift brief 3, row 1: the copies root outside home
+    "subagents": {"setting": STR, "max": INT, "ready": BOOL, "why": (STR, NULL)},  # lift brief 3, row 5
     "test_sandbox": {"available": BOOL, "why": (STR, NULL)},  # brief 28 (decision 5)
     # brief 30 (decision 9): the router notes' state, counts, cap, Grok's share and hash; never their text
     "notes": {"state": STR, "why": (STR, NULL), "line": (INT, NULL), "reason_code": (STR, NULL), "sections": DICT,
-              "total": INT, "max": INT, "grok": {"share": INT, "limit": INT, "line": STR}, "hash": STR, "default": BOOL},
+              "total": INT, "max": INT, "grok": {"share": INT, "limit": INT, "line": STR, "warning": (STR, NULL)},
+              "hash": STR, "default": BOOL,
+              # lift brief 1, row 8: each piece's characters, cap, hash and file, and when the one file was imported
+              "pieces": [{"key": STR, "title": STR, "file": STR, "chars": INT, "max": INT, "hash": STR}],
+              "imported_at": (STR, NULL)},
     "version": (STR, NULL),
     "log_version": INT, "api_version": INT,
+    # lift brief 1, row 10: the playbooks and the projects' defaults (never a playbook's text)
+    "playbooks": {"list": [{"name": STR, "command": STR, "chars": INT, "sha256": STR, "left_out": [STR], "added_at": STR}],
+                  "projects": DICT},
 }
 
 
@@ -145,7 +169,13 @@ CALL = {"call_id": STR, "order": INT, "kind": STR, "stage": (INT, NULL), "role":
         "router_notes": (DICT, NULL),  # brief 30 (decision 9): what the call was sent of the router notes
         "spec": (DICT, NULL),  # brief 33.2 (decision 2.7): the spec as sent (hash, chars, from) or left out
         # brief 33.3 (decision 7): the model asked (an older row as it ran then), the effort and the time limit
-        "model": (STR, NULL), "effort": (STR, NULL), "time_limit": (INT, NULL)}
+        "model": (STR, NULL), "effort": (STR, NULL), "time_limit": (INT, NULL),
+        # lift brief 1, row 3: the call's abilities as it ran (role, asked, on, off with why) and the line for less
+        "abilities": (DICT, NULL), "less": (STR, NULL),
+        # lift brief 1, rows 4, 6, 9 and 10
+        "commands": (DICT, NULL), "page_reads": (LIST, NULL), "instructions": (DICT, NULL), "playbooks": (DICT, NULL),
+        # lift brief 3, row 5: the call's sub-agents and a Claude call's own tokens and turns, in sr show --json alone
+        "subagents": (DICT, NULL), "tokens": (DICT, NULL), "turns": (INT, NULL)}
 MEMORY_GIVEN = {"n": INT, "date": STR, "kind": STR, "doer": STR, "status": (STR, NULL), "text": STR}  # brief 23: text
 # Brief 23 (decision 14): what the plan holds per piece; `route` is null while Jev left the piece under the floor
 PIECE = {"piece": INT, "task_id": STR, "n": (INT, NULL), "status": (STR, NULL), "waiting_on": (STR, NULL),

@@ -23,10 +23,10 @@ def _ran(out):
 # ---------- the argv (decisions 8, 12 to 15) ----------
 
 def test_a_notes_save_is_one_argument_after_the_dashes_with_its_hash():
-    command = pc.build({"action": "notes_save", "expect": HASH, "text": TEXT}, {})
-    assert list(command.args) == ["notes", "save", "--json", "--expect", HASH, "--", TEXT]
-    assert command.display() == f"sr notes save --json --expect {HASH} -- <the notes, {len(TEXT)} characters>"
-    assert command.copy() == f"sr notes save --expect {HASH} -- <the notes, {len(TEXT)} characters>"
+    command = pc.build({"action": "notes_save", "piece": "judges", "expect": HASH, "text": TEXT}, {})
+    assert list(command.args) == ["notes", "save", "--json", "--piece", "judges", "--expect", HASH, "--", TEXT]
+    assert command.display() == f"sr notes save --json --piece judges --expect {HASH} -- <the notes, {len(TEXT)} characters>"
+    assert command.copy() == f"sr notes save --piece judges --expect {HASH} -- <the notes, {len(TEXT)} characters>"
     assert "metric" not in json.dumps(command.parts())  # never the text on the command line
 
 
@@ -49,8 +49,9 @@ def test_a_save_to_project_and_forget():
 
 
 @pytest.mark.parametrize("request_", [
-    {"action": "notes_save", "expect": "nothex", "text": "x"},
-    {"action": "notes_save", "expect": HASH, "text": "a\x00b"},
+    {"action": "notes_save", "piece": "claude", "expect": "nothex", "text": "x"},
+    {"action": "notes_save", "piece": "everyone", "expect": HASH, "text": "x"},  # lift brief 1: no such piece
+    {"action": "notes_save", "piece": "claude", "expect": HASH, "text": "a\x00b"},
     {"action": "notes_save", "text": "x"},
     {"action": "project_notes_save", "name": "Seed", "expect": HASH, "text": "x"},
     {"action": "project_pin", "name": "seed-trays", "task_id": "#4", "text": "x"},
@@ -67,10 +68,10 @@ def test_each_bad_request_is_refused_before_anything_runs(request_):
 def test_the_argv_reaches_sr_exactly_and_a_refusal_answers_400(world, monkeypatch, tmp_path):
     out = tmp_path / "argv.jsonl"
     monkeypatch.setenv("FAKE_SR_OUT", str(out))
-    resp, body = _call(world.srv, "POST", "/api/run", {"action": "notes_save", "expect": HASH, "text": TEXT})
+    resp, body = _call(world.srv, "POST", "/api/run", {"action": "notes_save", "piece": "claude", "expect": HASH, "text": TEXT})
     assert resp.status == 200 and json.loads(body)["display"].endswith(f"<the notes, {len(TEXT)} characters>")
     _wait(world.runs)
-    assert _ran(out) == [["notes", "save", "--json", "--expect", HASH, "--", TEXT]]
+    assert _ran(out) == [["notes", "save", "--json", "--piece", "claude", "--expect", HASH, "--", TEXT]]
     resp, body = _call(world.srv, "POST", "/api/run", {"action": "forget", "task_id": "#4"})
     assert resp.status == 400 and len(_ran(out)) == 1
     runs = json.loads(_call(world.srv, "GET", "/api/runs")[1])["runs"]

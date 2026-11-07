@@ -855,7 +855,7 @@ test("Row 6: with a winner: 2 of 3 agree, the why kept, no confidence", async ()
 
 test("Row 5: the pills sit in a row above the box, with no id; they've left the bar", () => {
   const row = INDEX.slice(INDEX.indexOf('<div class="composer-pills">'), INDEX.indexOf('<textarea id="prompt"'));
-  assert.deepEqual([...row.matchAll(/id="([a-z-]+)"/g)].map((m) => m[1]), ["skill-pill", "from-pill", "idea-pill", "textonly-pill", "step-pill", "model-pills"]);
+  assert.deepEqual([...row.matchAll(/id="([a-z-]+)"/g)].map((m) => m[1]), ["skill-pill", "from-pill", "idea-pill", "textonly-pill", "step-pill", "playbook-pills", "model-pills"]);
   assert.doesNotMatch(row.slice(0, row.indexOf('<span class="chip-tag pill-skill"')), /id="/);
   const bar = INDEX.slice(INDEX.indexOf('class="composer-bar"'), INDEX.indexOf("</footer>"));
   assert.doesNotMatch(bar, /id="from-pill"/);

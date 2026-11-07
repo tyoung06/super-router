@@ -11,14 +11,15 @@ calls read it. Before every such call the copy is checked for a path it never ca
 one: the task stops) and snapshotted (`before-<call_id>`, what a resume restores). After a build call the change is
 computed against the base and its diff kept, redacted, as `tasks/<task_id>/changes.diff`; a change holding what a copy
 never carries, a link or a file over the limit fails the call (`copy_problem`) and the task stops. Then the router runs
-the project's tests on a throwaway copy (router/testrun.py) and keeps the output as `tests-<k>.txt`. ChatGPT, Grok and
-Cursor never run in the copy: a checker or attacker gets the change and the tests as data (decision 9)."""
+the project's tests on a throwaway copy (router/testrun.py) and keeps the output as `tests-<k>.txt`. Grok and Cursor never
+run in the copy, nor ChatGPT before its build check passed (lift brief 2, row 4: then its build calls write it, as
+Claude's do): a checker or attacker gets the change and the tests as data (decision 9)."""
 import os
 import shlex
 from collections import namedtuple
 from pathlib import Path
 
-from router import availability, copies, filemode, log, projects, rounds, safety, testrun
+from router import availability, copies, filemode, fileview, log, projects, rounds, safety, testrun
 
 BUILD_ROLES = ("build", "revise", "execute")  # brief 29.1 (decision 8): collab's execute builds in the copy
 JUDGE_ROLES = ("attack", "review")
@@ -29,7 +30,10 @@ PLAN_READ_LINE = ("The working folder is a copy of the project {name} as of its 
                   "nothing: the build comes after the plan.")
 DIFF_LIMIT = 60_000          # characters of the diff a prompt carries (decision 9)
 DIFF_FILE = "changes.diff"
-CopySpec = namedtuple("CopySpec", "folder write search")
+# Lift brief 1, row 4: `commands` (Claude's Bash in its sandbox), `pages` (WebFetch) and `domains` (the task's
+# command_domains as read at intake) are a builder's, on only when its proof holds; off by default
+# lift brief 3, row 4: `subagents`, the most a Claude builder call may start (None: off)
+CopySpec = namedtuple("CopySpec", "folder write search commands pages domains subagents", defaults=(False, False, (), None))
 
 
 class FileCallError(safety.SafeError):
@@ -57,9 +61,14 @@ class Answered(str):
         return found
 
 
-def _answered(answer, tests=None):
-    return Answered(str(answer), tests=tests, queries=getattr(answer, "queries", None),
-                    tools=getattr(answer, "tools", None), cwd="copy", served=getattr(answer, "served", None))
+def _answered(answer, tests=None, files=None):
+    found = Answered(str(answer), tests=tests, queries=getattr(answer, "queries", None),
+                     tools=getattr(answer, "tools", None), cwd="copy", served=getattr(answer, "served", None),
+                     files=files if files is not None else getattr(answer, "file_outcome", None))
+    for name in ("commands", "page_reads", "survivors",  # lift brief 1, rows 4 and 6: read from the call's stream
+                 "subagents", "stream"):  # lift brief 3: the helpers counted, ChatGPT's raw stream
+        setattr(found, name, getattr(answer, name, None))
+    return found
 
 
 # ---------- the record ----------
@@ -126,12 +135,52 @@ def piece_record(owner, k, found):
 INTEGRATE_ROLE = "integrate"  # brief 29 (decision 15): a project split's join builds in its copy
 
 
+# Lift brief 2, row 4: who may write in a copy besides Claude. `main` sets WRITERS to a function of the agent that says
+# whether its build check passed on its installed version (ChatGPT's `codex_build`; it reads the pass on record and never
+# runs a probe); None (the suite, reads) keeps today's rule: Claude alone.
+WRITERS = None
+
+
+def writes(agent):
+    return agent == "claude" or bool(WRITERS is not None and WRITERS(agent))
+
+
+def _builder(kind, role):
+    return kind in ("do", "fix") or (kind in log.STAGE_KINDS and role in BUILD_ROLES + (INTEGRATE_ROLE,))
+
+
 def builds(kind, role, agent):
-    return agent == "claude" and (kind in ("do", "fix") or (kind in log.STAGE_KINDS and role in BUILD_ROLES + (INTEGRATE_ROLE,)))
+    return writes(agent) and _builder(kind, role)
+
+
+# Lift brief 2, row 5: a builder that can't write its copy builds from the file view (its prompt holds the copy's text
+# files; its reply's whole files are written by the router): ChatGPT before its build check passed, and Cursor
+VIEW_AGENTS = ("chatgpt", "cursor")
+TEXT_ONLY_LINE = "Built in text: the project's files are past 100,000 characters for a file view"
+
+
+def views(kind, role, agent):
+    return agent in VIEW_AGENTS and not writes(agent) and _builder(kind, role)
+
+
+def view_facts(task):
+    return fileview.facts_of_folder(copies.folder_of(copy_id(task)), (record(task) or {}).get("left_out") or ())
+
+
+def view_fits(facts):
+    return fileview.shown_chars(facts) <= fileview.VIEW_LIMIT
+
+
+# Lift brief 2, row 7 (C2): who besides Claude judges in its copy. `main` sets READERS to a function of the agent that says
+# whether its read-only check passed (ChatGPT's `codex_readonly`); None keeps today's rule. Its judge calls only: a check,
+# a re-check, a review or an attack (never a plan call).
+READERS = None
 
 
 def reads(kind, role, agent):
-    return agent == "claude" and (kind in ("check", "recheck") or (kind in log.STAGE_KINDS and role in READ_ROLES))
+    if agent != "claude":
+        return bool(READERS is not None and READERS(agent)) and judges(kind, role)
+    return kind in ("check", "recheck") or (kind in log.STAGE_KINDS and role in READ_ROLES)
 
 
 def judges(kind, role):
@@ -173,6 +222,9 @@ def _split_task(task):
 
 # ---------- intake (decision 1) ----------
 
+# Lift brief 2, rows 4 and 5: the doers that get a copy at intake: Claude; ChatGPT (it builds in it once its build check
+# passed, else from the file view); Cursor (from the file view). Grok runs handoff only as before
+COPY_AGENTS = ("claude", "chatgpt", "cursor")  # row 5: Cursor builds from the file view
 READ_ONLY_WHY = "read only, answers in text"  # brief 33.2 fix 1: `--no-files`'s why with its read-only copy
 READ_ONLY_TESTS = "read only: no file can change"
 
@@ -183,7 +235,7 @@ def start(conn, task_id, project, decision, agent, *, read_only=False):
     `--no-files` task) makes the same copy for Claude to read, never write (`read_only: true`, its tests `not_run`);
     without file mode, or with another doer, the task runs handoff only as before, its why naming the reason."""
     from router.spec import TEXT_ONLY  # spec reads settings; kept local
-    if decision.on and agent != "claude":
+    if decision.on and (agent not in COPY_AGENTS or (read_only and agent != "claude")):
         found = {"mode": "off", "state": "none", "copy": False,
                  "why": (f"{TEXT_ONLY}; {availability.name_of(agent)} can't read the project's files" if read_only
                          else f"{availability.name_of(agent)} can't change project files: nothing to land")}
@@ -199,6 +251,12 @@ def start(conn, task_id, project, decision, agent, *, read_only=False):
             found = {"mode": "on", "state": "none", "copy": True, "base": repo.head, "branch": repo.branch,
                      "files": made.files, "left_out": made.left_out, "changed": [], "diff": None, "latest": None,
                      "tests": None, "commit": None, "undo_commit": None, "why": None}
+            problem = None
+            if agent in VIEW_AGENTS and not writes(agent) and not read_only:  # lift brief 2, row 5: the key scan on
+                problem = fileview.key_problem(fileview.facts_of_folder(copies.folder_of(task_id), made.left_out), ())
+            if problem:  # every file its view would show; a hit: handoff only, the file and line named, never the value
+                copies.remove(task_id)
+                found = {"mode": "off", "state": "none", "copy": False, "why": f"the file view is refused: {problem}"}
             if read_only:
                 found.update(read_only=True, why=READ_ONLY_WHY, tests={
                     "exit": None, "summary": None, "output": None, "command": projects.tests_of(project),
@@ -222,7 +280,7 @@ def start_words(name, found):
             return (f"Files: a read-only copy of {name} at {found['base'][:7]} on {safety.one_line(found['branch'])} "
                     f"({_files_count(found['files'])}{extra}); Claude reads it and answers in text, so nothing lands")
         return (f"Files: a copy of {name} at {found['base'][:7]} on {safety.one_line(found['branch'])} "
-                f"({_files_count(found['files'])}{extra}); only Claude's build calls change it")
+                f"({_files_count(found['files'])}{extra}); only its build calls change it")  # lift brief 2: not Claude's alone
     return f"Files: handoff only ({found.get('why')})"
 
 
@@ -261,26 +319,31 @@ PIECE_JUDGE_LINE = ("The change is the diff above: this piece's part of the work
                     "project's tests run once the pieces are joined; judge this piece's change against its own task.")
 
 
-def build_paragraph(task, has_spec=False):
+NO_COMMAND = " No command can be run."  # Cleanup 3, row 3: only on a builder call without commands
+
+
+def build_paragraph(task, has_spec=False, commands=False):
     """Decision 9a: after today's blocks, on Claude's build, revise and fix calls in file mode. Brief 29 (decision 16): on
     a project split the copy holds the pieces before this one (a piece) or every piece (the integration); a piece's
     call says the tests run once the pieces are joined, and names its files in the reply (it has no `### Produced`).
-    Brief 33.2 (decision 3): on a task that carries the project's spec, one more clause: SPEC.md is the person's."""
+    Brief 33.2 (decision 3): on a task that carries the project's spec, one more clause: SPEC.md is the person's.
+    Cleanup 3, row 3 (L2-2): `commands` (a call that has them) leaves out NO_COMMAND alone; nothing else changes."""
     name = log.project_of(task)
+    none = "" if commands else NO_COMMAND
     if is_split_piece(task):
         found = (f"The working folder is a copy of the project {name} as of its last commit, with the pieces before this "
                  "one already in it. Make the change by editing files there: add, change or delete only what the task "
-                 f"needs, and name the files you changed in your reply. No command can be run. {PIECE_TESTS_LINE}")
+                 f"needs, and name the files you changed in your reply.{none} {PIECE_TESTS_LINE}")
     elif _split_task(task):  # brief 29.1 (decision 7e): the pieces' changes are in the copy; the entry is the split's
         found = (f"The working folder is a copy of the project {name} as of its last commit, with every piece's change "
                  "already in it. Where the pieces don't fit together, make them fit by editing files there: add, change or "
                  "delete only what joining them needs. In `### Produced`, name every file the split changed, the pieces' "
-                 "and yours, never `nothing written`: the entry is the whole split's. No command can be run. "
+                 f"and yours, never `nothing written`: the entry is the whole split's.{none} "
                  f"{_tests_words(task)}")
     else:
         found = (f"The working folder is a copy of the project {name} as of its last commit. Make the change by editing "
                  "files there: add, change or delete only what the task needs, and name the files you changed in `### "
-                 f"Produced`. No command can be run. {_tests_words(task)}")
+                 f"Produced`.{none} {_tests_words(task)}")
     if has_spec:
         from router import spec  # spec reads settings; kept local
         found = f"{found} {spec.BUILD_CLAUSE}"
@@ -291,6 +354,35 @@ def _has_spec(conn, task):
     """Brief 33.2: whether the task carries the project's spec (its copy, or its split's)."""
     from router import rounds, spec  # kept local
     return conn is not None and spec.copy_of(rounds.log_folder(conn), task)[0] is not None
+
+
+def gets_build_paragraph(task, kind, role, agent):
+    """Whether `blocks` gives this call the build paragraph: in file mode, a builder, not a plan's call, not collab's
+    read-only plan stage, not `--no-files`, not a file view (the same order `blocks` reads them in)."""
+    if not active(task) or _plan(task):
+        return False
+    if kind in log.STAGE_KINDS and role == "plan" and reads(kind, role, agent):
+        return False
+    if read_only(task) or views(kind, role, agent):
+        return False
+    return builds(kind, role, agent)
+
+
+def with_commands(conn, task, call_id, kind, role, agent, prompt, *, versus=False):
+    """Cleanup 3, row 3 (L2-2): a builder call that has commands gets its build paragraph without NO_COMMAND, swapped at
+    the send in the branch that adds the commands line, so the decision is read once. `has_spec` is the one the prompt was
+    built with (`_has_spec`; a versus candidate's paragraph never carries the spec clause: `versusfiles.with_blocks`).
+    Never silent (the owner's change 2, 7 Nov): on a call that gets the paragraph it must be found exactly once, else a
+    FileCallError naming the call, and the call is never sent. A call that never gets it is left alone."""
+    if not versus and not gets_build_paragraph(task, kind, role, agent):
+        return prompt
+    spec = False if versus else _has_spec(conn, task)
+    expected = build_paragraph(task, has_spec=spec)
+    found = prompt.count(expected)
+    if found != 1:
+        raise FileCallError(f"stopped before the call: {call_id}'s prompt holds its build paragraph {found} times, "
+                            "not once, so the commands sentence can't be swapped")
+    return prompt.replace(expected, build_paragraph(task, has_spec=spec, commands=True), 1)
 
 
 def _sign(n):
@@ -374,6 +466,16 @@ def blocks(conn, task, kind, role, agent, secrets=()):
         if builds(kind, role, agent):
             return [READ_PARAGRAPH.format(name=log.project_of(task))]
         return [READ_JUDGE_LINE] if judges(kind, role) else []
+    if views(kind, role, agent):  # lift brief 2, row 5: the copy as it stands, as data; past the cap, text only
+        parts = []
+        if kind == "fix" and not is_split_piece(task):
+            tests = latest_tests(task)
+            parts.append(tests_block(tests, _read_kept(conn, (tests or {}).get("output"))))
+        facts = view_facts(task)
+        if not view_fits(facts):
+            return parts
+        return parts + [fileview.view_paragraph(log.project_of(task), _tests_words(task)), fileview.REPLY_LINE,
+                        safety.redact(fileview.render(facts), [x for x in secrets if x])]  # the redactor on every file
     if builds(kind, role, agent):
         parts = []
         if kind == "fix" and not is_split_piece(task):  # brief 29: a piece's build runs no tests, so its fix gets none
@@ -494,11 +596,34 @@ def change_words(found):
     return f"Files: {len(changed)} changed (+{plus} −{minus}): {names}"
 
 
-def wrap(conn, task, call_id, kind, role, worker, *, search=False, secrets=(), out=print, runner=None, available=None):
-    """The Claude call in the copy (decision 3): the before-call check and snapshot, the call with the copy as its working
-    folder, then (on a build call) the change, its diff and the tests. Returns a function of the prompt."""
+def reply_blocks(owner, call_id, answer, left_out, secrets, agent):
+    """Lift brief 2's live check (L1, #166): a copy build by an agent other than Claude that changed no file but answered
+    with the router's file blocks (Codex's patch tool is refused in a copy under home) has them written, as the file
+    view's are: parsed, key-scanned, written. Returns the paths written, or None (it changed files, or gave no blocks, or
+    its blocks missed their contract)."""
+    text = str(answer)
+    if not fileview.has_blocks(text):
+        return None
+    copies.snapshot(owner, f"answered-{call_id}")
+    if not copies.same_tree(owner, f"before-{call_id}", f"answered-{call_id}"):
+        return None
+    facts = fileview.facts_of_folder(copies.folder_of(owner), left_out or ())
+    parsed = fileview.parse(text, facts)
+    if parsed.missing:
+        return None
+    found = fileview.scan_problem(parsed, secrets)
+    if found:
+        raise FileCallError(f"{availability.name_of(agent)}'s files can't be written: {found}")
+    return fileview.write(copies.folder_of(owner), parsed)
+
+
+def wrap(conn, task, call_id, kind, role, worker, *, search=False, secrets=(), out=print, runner=None, available=None,
+         commands=False, pages=False, domains=(), agent="claude", view=False, subagents=None):
+    """The call in the copy (decision 3): the before-call check and snapshot, the call with the copy as its working
+    folder, then (on a build call) the change, its diff and the tests. Returns a function of the prompt. `agent`: Claude,
+    or ChatGPT once its build check passed (lift brief 2, row 4)."""
     task_id, owner = task["task_id"], copy_id(task)
-    write = builds(kind, role, "claude") and not _plan(task) and not read_only(task)  # brief 33.1: a plan's calls read the
+    write = (builds(kind, role, agent) or view) and not _plan(task) and not read_only(task)  # brief 33.1: a plan's calls read the
     # copy, never write it; brief 33.2 fix 1: nor does a `--no-files` task's
     start = (record(task) or {}).get("start")
 
@@ -509,9 +634,32 @@ def wrap(conn, task, call_id, kind, role, worker, *, search=False, secrets=(), o
         if start and not copies.has_snapshot(owner, start):  # brief 29 (decision 13): right before a piece's first call
             copies.snapshot(owner, start)
         copies.snapshot(owner, f"before-{call_id}")
-        answer = worker(prompt, copy=CopySpec(copies.folder_of(owner), write, search))
+        written = None
+        if view:  # lift brief 2, row 5: a plain call; the router writes its whole files into the copy
+            facts = view_facts(task)
+            answer = worker(prompt)
+            if not view_fits(facts):  # never a new refusal: the call ran in text and changes no file
+                log.update_project_files(conn, task_id, view_left_out=True)
+                out(TEXT_ONLY_LINE)
+                return _answered(answer)
+            parsed = fileview.parse(str(answer), facts)
+            if parsed.missing:
+                return _answered(answer, files={"missing": list(parsed.missing)})
+            found = fileview.scan_problem(parsed, secrets)
+            if found:
+                raise FileCallError(f"{availability.name_of(agent)}'s files can't be written: {found}")
+            written = fileview.write(copies.folder_of(owner), parsed)
+        else:
+            answer = worker(prompt, copy=CopySpec(copies.folder_of(owner), write, search,
+                                                  commands=bool(commands and write), pages=bool(pages and write),
+                                                  domains=tuple(domains),
+                                                  subagents=subagents if write and agent == "claude" else None))
+            if write and agent != "claude":  # lift brief 2, L1: its patch tool refused, its files given as blocks
+                written = reply_blocks(owner, call_id, answer, (record(task) or {}).get("left_out"), secrets, agent)
         if not write:
             return _answered(answer)
+        if written is not None:
+            answer = _answered(answer, files={"written": written})
         if log.plan_step_of(task):  # brief 33.1 (decision 13): docs/PLAN.md is the router's; a build's change goes back
             from router import plan  # plan imports teams and relay; kept local
             # brief 34 (D1, run #156): to the file as it stood when this step started, never the run's base, which predates
@@ -524,9 +672,15 @@ def wrap(conn, task, call_id, kind, role, worker, *, search=False, secrets=(), o
             if copies.put_back(owner, spec.FILE, name=start or "base"):
                 log.update_project_files(conn, task_id, spec_restored=True)
                 out(spec.PUT_BACK_LINE)
+            from router import instructions  # lift brief 1, row 9: the project's CLAUDE.md and AGENTS.md are the owner's
+            if any([copies.put_back(owner, name, name=start or "base") for name in instructions.NAMES]):
+                log.update_project_files(conn, task_id, instructions_restored=True)
+                out(instructions.PUT_BACK_LINE)
         found = after_build(conn, task, call_id, secrets)
         if found.problem:
-            raise FileCallError(f"the change can't be kept: {found.problem}")
+            error = FileCallError(f"the change can't be kept: {found.problem}")
+            error.answer = answer  # lift brief 1, L1 (#166): the failed row still keeps what the call ran and read
+            raise error
         out(change_words(log.project_files_of(log.get_task(conn, task_id))))
         if is_split_piece(task):  # brief 29 (decision 13): the project's tests run once the pieces are joined
             out(f"no tests run: {PIECE_TESTS_LINE[0].lower()}{PIECE_TESTS_LINE[1:-1]}")
@@ -588,6 +742,49 @@ def deliver(conn, task_id, out=print):
     out(f"Files: the change can't land (the check {'was blocked' if row['check_state'] == log.BLOCKED else 'did not end'}); "
         f"sr discard {row['n']} drops the copy.")
     return found
+
+
+def _changed_at_fail(conn, task_id, owner):
+    """Cleanup 3, row 2: whether a failed task's copy holds a change, or None when the router can't tell. A change is the
+    record's `changed`, or files the newest call wrote before it failed (no `after_build` ran for it, so the record is
+    stale): the copy now (`at-fail`) against the snapshot taken right before that call. No such snapshot (the call failed
+    before it, or never ran in the copy), a missing history, or a snapshot or compare that raises: can't tell."""
+    if (record(log.get_task(conn, task_id)) or {}).get("changed"):
+        return True
+    calls = log.calls_for(conn, task_id)
+    if not calls:
+        return None
+    before = f"before-{calls[-1]['call_id']}"
+    try:
+        if not copies.history_of(owner).exists() or not copies.has_snapshot(owner, before):
+            return None
+        copies.snapshot(owner, "at-fail")
+        return not copies.same_tree(owner, before, "at-fail")
+    except Exception:  # noqa: BLE001 (any failure to read the copy or its history: can't tell, so it is kept)
+        return None
+
+
+def after_fail(conn, task_id, preset=None, out=print):
+    """Cleanup 3, row 2 (L2-6; rules: a copy goes "when a task is delivered or fails with no change"): a routed or relay
+    task that failed keeps its copy only when a parent owns it (a split's piece or an Auto step), it holds a change, the
+    router can't tell whether it does (the owner's change 3, 7 Nov), or Resume can still use it; otherwise the copy and its
+    history go. Never a split's, a plan's or a run's own failure (their own paths), nor versus (`versusfiles`)."""
+    from router import resume  # resume reads filecalls; kept local
+    row = log.get_task(conn, task_id)
+    if row is None or not active(row):
+        return None
+    if is_piece(row) or (row["mode"] or "route") in ("split", "plan", "auto") or (record(row) or {}).get("candidates"):
+        return "kept"
+    changed = _changed_at_fail(conn, task_id, copy_id(row))
+    if changed is not False:
+        out(f"Files: the change can't land (the task failed); sr discard {row['n']} drops the copy.")
+        return "kept"
+    if resume.decide(row, log.calls_for(conn, task_id), live=None, preset=preset).ok:
+        out(f"Files: the copy is kept for sr resume {row['n']} (sr discard {row['n']} drops it).")
+        return "kept"
+    remove_copy(conn, task_id)
+    out("Files: no file changed; the copy is removed.")
+    return "removed"
 
 
 def waiting(task):

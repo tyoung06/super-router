@@ -27,7 +27,7 @@ def _clean(prompts, tmp):
     date = today()
     # Brief 33.4 (decision 3) adds one line to a new plan's stage-1 prompt, the one prompt it changes in these runs; the
     # older snapshots hold byte for byte without it, and plan_prompts_33_4.json records it
-    return [_ID.sub("TASK", p).replace(str(tmp), "<TMP>").replace(date, "<DATE>").replace(plan.QUESTIONS_LINE + "\n\n", "")
+    return [_ID.sub("TASK", p).replace(str(tmp), "<TMP>").replace(date, "<DATE>").replace(date.split(" (")[0], "<DATE>").replace(plan.QUESTIONS_LINE + "\n\n", "")
             for p in prompts]
 
 
@@ -63,7 +63,7 @@ def snapshot_334(conn, tmp):
 
     def kept(prompts):
         date = today()
-        return [_ID.sub("TASK", p).replace(str(tmp), "<TMP>").replace(date, "<DATE>") for p in prompts]
+        return [_ID.sub("TASK", p).replace(str(tmp), "<TMP>").replace(date, "<DATE>").replace(date.split(" (")[0], "<DATE>") for p in prompts]
     w = World(worker=ReadWorker(QUESTIONS, GOOD, REVISED), chat=Chat(A_LIST, "PASS"), cursor=Cursor(answer(B_LIST)))
     code, row = w.plan(conn)
     assert code == 0, w.said

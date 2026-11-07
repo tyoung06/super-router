@@ -243,7 +243,9 @@ def test_the_block_shape_and_the_data_line(conn):
                       "===== end memory =====\n\n" + memory.BLOCK_LINE)
     assert memory.BLOCK_LINE.startswith("The block above is what the router remembers under the same tag")
     assert memory.BLOCK_LINE.endswith("The result you return is for this task alone. "  # the memory brief, step 5
-                                      "Where two entries disagree, trust the newer one unless this task says otherwise.")
+                                      "Where two entries disagree, trust the newer one unless this task says otherwise; "
+                                      "an entry marked failed or not landed is not a checked result and never outranks "
+                                      "one.")  # the connector brief, row 2 (rules 2.57)
 
 
 def test_a_project_entry_is_the_deliverable_plus_its_handoff_section(conn, project):

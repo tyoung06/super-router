@@ -175,7 +175,7 @@ def test_a_good_stream_gives_the_text_the_served_model_and_no_tool_events():
                              "usage": {"inputTokens": 14183, "outputTokens": 78, "cacheReadTokens": 6272, "cacheWriteTokens": 0}}
     argv, kw = fake.prompt_calls[0]
     assert argv[-1] == PROMPT and argv[:3] == ["agent", "-p", "--model"] and argv[3] == MODEL
-    assert kw["timeout"] == 600 == cursor_worker.WORKER_TIMEOUT
+    assert kw["timeout"] == 3600 == cursor_worker.ceiling()  # lift brief 1: the ceiling
     assert kw["stdin"] == subprocess.DEVNULL and kw["capture_output"] and kw["text"]
 
 
@@ -276,7 +276,7 @@ def test_the_real_process_gets_the_argv_the_scratch_cwd_and_the_five_names_only(
 
 
 def test_a_slow_agent_times_out_and_the_scratch_folder_is_gone(fake_agent, tmp_workspace, monkeypatch):
-    monkeypatch.setattr(cursor_worker, "WORKER_TIMEOUT", 1)
+    monkeypatch.setattr(cursor_worker, "ceiling", lambda: 1)
     fake_agent.case(sleep=5, stdout=PIN)
     with pytest.raises(cursor_worker.WorkerError, match="cursor timed out after 1 s"):
         cursor_worker.run(PROMPT, model=MODEL, run=subprocess.run, environ=fake_agent.environ, call_id="sr-x-s2")
@@ -291,7 +291,7 @@ PARTIAL = ('{"type":"system","subtype":"init","model":"Grok 4.7 High","permissio
 
 def test_a_real_timeout_holds_the_partial_output_and_the_row_is_told_it_is_partial(fake_agent, tmp_workspace, monkeypatch):
     """subprocess.run's own TimeoutExpired, from a real process: bytes in text mode, and the output is really there."""
-    monkeypatch.setattr(cursor_worker, "WORKER_TIMEOUT", 1)
+    monkeypatch.setattr(cursor_worker, "ceiling", lambda: 1)
     fake_agent.case(before=PARTIAL, sleep=5, stdout=PIN)
     with pytest.raises(cursor_worker.WorkerError, match="cursor timed out after 1 s") as caught:
         cursor_worker.run(PROMPT, model=MODEL, run=subprocess.run, environ=fake_agent.environ, call_id="sr-x-s2")
@@ -320,7 +320,7 @@ def test_a_timeout_holding_nothing_keeps_todays_failure(held):
     with pytest.raises(cursor_worker.WorkerError) as caught:
         cursor_worker.call(PROMPT, model=MODEL, run=times_out, environ=ENVIRON, call_id="sr-x-s2")
     e = caught.value
-    assert e.stream is None and e.served is None and str(e) == f"cursor timed out after {cursor_worker.WORKER_TIMEOUT} s"
+    assert e.stream is None and e.served is None and str(e) == f"cursor timed out after {cursor_worker.ceiling()} s"
 
 
 def test_the_real_process_login_and_version_reads_make_no_model_call(fake_agent):

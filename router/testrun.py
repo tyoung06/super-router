@@ -8,7 +8,9 @@ command is the project's words (`sr project tests`), run as an argument list, ne
 - nothing is allowed but what the profile names (`deny default`), so no network, no Mach service (the keychain, the
   pasteboard, opening a URL in another app) and no shared memory;
 - reads of the system folders, the throwaway's three folders and, when the first word starts with `.venv/` or `venv/`,
-  that environment folder in the project, read only; nothing else under the home folder, not even a file's details;
+  that environment folder in the project, read only; nothing else under the home folder, not even a file's details.
+  Lift brief 1 (L1, the owner's option A): when the copy holds that environment itself (a builder made it with its
+  commands), the throwaway's own one runs instead and the project's isn't read;
 - writes only in the throwaway's three folders (the copy, its home, its temp folder);
 - an environment of four names built from scratch: PATH (without its home folder entries), LANG, and HOME and TMPDIR
   pointing inside the throwaway; no key and no `.env` value reaches it;
@@ -33,7 +35,7 @@ from pathlib import Path
 from router import safety
 
 SANDBOX_EXEC = "/usr/bin/sandbox-exec"
-TIMEOUT = 300           # seconds (decision 5)
+TIMEOUT = 600           # seconds (decision 5; lift brief 1, row 7: 2.60's Limits, 600 s)
 OUTPUT_CHARS = 20_000   # the output's tail kept and shown
 READ_CAP = 1_000_000    # bytes kept while reading: a test that prints without end can't fill the memory
 LIVE_CAP = 2_000_000    # brief 31: the live file's characters before it is cut to its last half
@@ -99,7 +101,7 @@ def env_folder(words, folder):
 
 def check_words(words, folder):
     """Why these words can't be the project's test command, or None: a `.venv/` or `venv/` first word must be a file in
-    the project folder (it is run from there, never from the copy, which holds no environment), inside its folder."""
+    the project folder (it is run from there unless the copy holds its own: own_env), inside its folder."""
     env = env_folder(words, folder)
     if env is None:
         return None
@@ -115,6 +117,18 @@ def check_words(words, folder):
     if not (real.is_relative_to(root) or program.parent.resolve().is_relative_to(root)):
         return f"{words[0]} leaves its environment folder"
     return None
+
+
+def own_env(words, copy_folder):
+    """Lift brief 1 (L1, the owner's option A, 6 Nov): the copy's own environment folder when the first word names one
+    the copy holds as a real folder (never a link), with the program a file inside it (check_words' rule, read in the
+    copy); else None, and the project's environment runs as before. A builder's `pip install` lands there, so its tests
+    see it. Its scripts' first lines name the copy's path, which the sandbox can't read: `.venv/bin/python -m …` works,
+    `.venv/bin/pytest` doesn't."""
+    env = env_folder(words, copy_folder)
+    if env is None or env.is_symlink() or not env.is_dir():
+        return None
+    return env if check_words(words, copy_folder) is None else None
 
 
 # ---------- the sandbox ----------
@@ -302,11 +316,14 @@ def run(copy_folder, words, *, project_folder, secrets=(), timeout=TIMEOUT, envi
     home = Path(home or Path.home()).resolve()
     popen = popen or subprocess.Popen
     words = list(words)
-    env = env_folder(words, project_folder)
+    own = own_env(words, copy_folder) is not None
+    env = None if own else env_folder(words, project_folder)
     if env is not None:
         words[0] = str(Path(project_folder) / words[0])
         env = env.resolve()
     root = make_throwaway(copy_folder, temp_root)  # it removes its own folder when it fails
+    if own:  # the throwaway's own copy of it, already readable there
+        words[0] = str(root / "project" / words[0])
     try:
         argv = [SANDBOX_EXEC, "-p", profile(root, home=home, env=env), *words]
         kept = deque()

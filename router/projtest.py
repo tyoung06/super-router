@@ -22,6 +22,8 @@ from dotenv import dotenv_values
 
 from router import copies, gitops, locks, projects, projrun, safety, testrun
 
+TIMEOUT = testrun.TIMEOUT  # lift brief 1, row 7: a Test runs under the same 600 s as the tests after a build
+
 KEEP = 10
 LIVE = "test-live.txt"
 CURRENT = "test-current.json"

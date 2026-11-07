@@ -738,6 +738,7 @@ def make_server(port, reader=None, *, runs=None, demo=False, demo_root=None, roo
 
 
 DROPS_STATUS = ("project_new", "memory_switch",  # briefs 26 and 27: actions that change what status reads
+                "subagents_switch",  # lift brief 3, row 6: status's `subagents`
                 "land", "undo", "discard", "project_files", "project_git", "project_tests",  # brief 28: heads, tests, git
                 # brief 30: status carries the router notes' state; a project's head moves on a notes, pin or save commit
                 "notes_save", "project_notes_save", "project_pin", "project_save",

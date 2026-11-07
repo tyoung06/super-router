@@ -206,6 +206,9 @@
   "spec_hash": null,
   "ways": null
  },
+ "connectors": null,
+ "instructions": null,
+ "playbooks": null,
  "calls": [],
  "handoff": {
   "attached": false,

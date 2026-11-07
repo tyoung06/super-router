@@ -188,8 +188,8 @@ def test_more_than_five_searches_is_counted_not_refused(fake_run, ws):
 
 def test_a_new_log_is_version_7_with_the_search_column(tmp_path):
     c = log.init_db(tmp_path / "router.db")
-    assert c.execute("PRAGMA user_version").fetchone()[0] == log.VERSION == 21
-    assert [r[1] for r in c.execute("PRAGMA table_info(calls)")][-10:] == ["search", "fallback_of", "context", "memory", "served", "round_file", "tests", "model", "effort", "time_limit"]
+    assert c.execute("PRAGMA user_version").fetchone()[0] == log.VERSION == 24
+    assert [r[1] for r in c.execute("PRAGMA table_info(calls)")][-13:] == ["search", "fallback_of", "context", "memory", "served", "round_file", "tests", "model", "effort", "time_limit", "abilities", "commands", "page_reads"]
     assert log.V6_CALL_COLUMNS == log.V5_CALL_COLUMNS + ("reason_code", "resume_of")
     c.close()
 
@@ -221,10 +221,10 @@ def test_upgrade_from_version_6_adds_the_search_column_and_keeps_every_row(tmp_p
     before = sha256(db)
     done = log.migrate(db, backups, now=T0)
     assert (done["from"], done["rows"], done["calls"]) == (6, 1, 1)
-    assert done["added"] == "search and fallback_of columns added to calls; parent and split_plan columns added to tasks; slots and web columns added to tasks; project and handoff columns added to tasks; context column added to calls; chat and memory columns added to tasks; memory column added to calls; served column added to calls; reason_code column added to tasks; round_file column added to calls; pid, run_started_at and answered_by columns added to tasks; skill_source set to owner where it named the one who labeled the task; project_files column added to tasks; tests column added to calls; from_task and idea columns added to tasks; ideas table added; plan and plan_step columns added to tasks; models column added to tasks; model, effort and time_limit columns added to calls; auto column added to tasks"
+    assert done["added"] == "search and fallback_of columns added to calls; parent and split_plan columns added to tasks; slots and web columns added to tasks; project and handoff columns added to tasks; context column added to calls; chat and memory columns added to tasks; memory column added to calls; served column added to calls; reason_code column added to tasks; round_file column added to calls; pid, run_started_at and answered_by columns added to tasks; skill_source set to owner where it named the one who labeled the task; project_files column added to tasks; tests column added to calls; from_task and idea columns added to tasks; ideas table added; plan and plan_step columns added to tasks; models column added to tasks; model, effort and time_limit columns added to calls; auto column added to tasks; connectors column added to tasks; connector_calls table added; playbooks and instructions columns added to tasks; abilities, commands and page_reads columns added to calls; link column added to connector_calls; subagents column added to tasks"
     assert done["backup_check"]["content"] == "same"  # brief 22: the backup API copy is checked by its content, not its bytes
     c = sqlite3.connect(db)
-    assert c.execute("PRAGMA user_version").fetchone()[0] == 21
+    assert c.execute("PRAGMA user_version").fetchone()[0] == 24
     assert c.execute("SELECT reason_code, search FROM calls").fetchone() == ("plan_limit", None)
     c.close()
 

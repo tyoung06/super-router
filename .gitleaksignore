@@ -2,3 +2,5 @@
 89c329ca47029ed88b9748e92f02f5570768639b:tests/test_context.py:generic-api-key:84
 89c329ca47029ed88b9748e92f02f5570768639b:tests/test_context.py:generic-api-key:85
 89c329ca47029ed88b9748e92f02f5570768639b:tests/test_context.py:generic-api-key:94
+89c329ca47029ed88b9748e92f02f5570768639b:tests/test_context.py:stripe-access-token:86
+89c329ca47029ed88b9748e92f02f5570768639b:tests/test_context.py:aws-access-token:91

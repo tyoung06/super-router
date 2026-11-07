@@ -1,7 +1,11 @@
 """The scratch copy of a project (rules 2.40, Project files; build brief 28, decisions 2, 4, 7 and 8).
 
 At intake the router writes the files git tracks at the project's head commit (the task's base) into a new folder
-outside the project, under the router's own folder in Application Support (built from the home folder, never spelled):
+outside the project, under the router's own copies root: since lift brief 3 (the owner's decision 1, 7 Nov) an owner-only folder
+outside the home folder, `/Users/Shared/super-router-<user number>`, so the home folder's deny in a builder's sandbox never sits
+on a copy's path (built from `os.getuid()`, so nothing personal is spelled). The `copies_root` setting still overrides it.
+The root and its two folders must be real folders, the router's user's, with no group or other bits (`check_root`): a
+missing one is made by an exclusive mkdir at 700, and anything else is refused, never fixed. Each copy is written
 blob by blob from `git cat-file`, so no attribute, filter or export rule changes a byte, and nothing untracked or
 ignored is there. It never carries `.git`, `.env` or `.env.*`, `.claude/`, `.mcp.json`, `.cursor/`, `.codex/`, the top
 level's `HANDOFF.md` (the handoff rides in the prompt) or a link (left out, and listed), at any depth and in any case.
@@ -20,10 +24,10 @@ from pathlib import Path, PurePosixPath
 
 from router import gitops, safety, settings
 
-DEFAULT_ROOT = Path.home() / "Library" / "Application Support" / "super-router"
+DEFAULT_ROOT = Path("/Users/Shared") / f"super-router-{os.getuid()}"  # lift brief 3, row 1: outside the home folder
 ROOT = None  # tests point it at a temp folder; None: `copies_root` in the settings, else DEFAULT_ROOT (brief 29.1, decision 6)
-MAX_FILES = 5000
-MAX_BYTES = 100 * 1024 * 1024
+MAX_FILES = 20_000          # lift brief 1, row 7 (2.60, Limits): counted on what git tracks
+MAX_BYTES = 1024 ** 3        # 1 GiB, the same
 MAX_FILE_BYTES = 10 * 1024 * 1024
 MAX_CHANGED = 500
 EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
@@ -73,15 +77,80 @@ def history_of(task_id):
     return history_root() / task_id
 
 
-def _mkdir_private(path):
-    path.mkdir(parents=True, exist_ok=True)
-    os.chmod(path, 0o700)
+_ROOT_NAMES = (("copies root", root), ("copies root's copies folder", copies_root),
+               ("copies root's history folder", history_root))
+
+
+def _check_one(name, path, make):
+    """Lift brief 3, row 1: a real folder (never a link), the router's user's, with no group or other bits. A missing one
+    is made by an exclusive mkdir at 700 when `make`; a squatter is a CopyError naming which, never the path's contents."""
+    try:
+        st = os.lstat(path)
+    except FileNotFoundError:
+        if not make:
+            return
+        path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            os.mkdir(path, 0o700)
+        except FileExistsError:
+            pass
+        st = os.lstat(path)
+    if stat.S_ISLNK(st.st_mode):
+        raise CopyError(f"the {name} is a link")
+    if not stat.S_ISDIR(st.st_mode):
+        raise CopyError(f"the {name} isn't a folder")
+    if st.st_uid != os.getuid():
+        raise CopyError(f"the {name} belongs to another user")
+    if st.st_mode & 0o077:
+        raise CopyError(f"the {name} is open to other users")
+
+
+def check_root(make=True):
+    """The copies root and its two folders as lift brief 3's row 1 asks (`_check_one`), each made when missing."""
+    for name, where in _ROOT_NAMES:
+        _check_one(name, Path(where()), make)
+
+
+def root_problem():
+    """Why the copies root can't be used, or None. Reads only: a missing folder is no problem (it is made at the first
+    task), a squatter is. Status and file mode's view read it."""
+    try:
+        check_root(make=False)
+    except CopyError as e:
+        return str(e)
+    return None
+
+
+def status_view():
+    """Status's `copies {root, ok, why}`: the root as is (it isn't under home)."""
+    try:
+        where = str(root())
+    except CopyError as e:
+        return {"root": None, "ok": False, "why": str(e)}
+    why = root_problem()
+    return {"root": where, "ok": why is None, "why": why}
+
+
+def deny_paths(copy, *, judge):
+    """Lift brief 3's Phase 0 (P30): what a ChatGPT call's Codex profile denies beside the home folder, by rung. A judge
+    (d1): the whole copies root (its read in its own copy still works). A builder (d2): the history folder and every
+    other folder in the copies folder at the call's start (denying the whole root breaks a venv in the copy, as the home
+    folder's deny did). A copy made after the call starts isn't listed; the history always is."""
+    if judge:
+        return [root()]
+    found = [history_root()]
+    mine = Path(copy).resolve() if copy else None
+    try:
+        others = sorted(p for p in copies_root().iterdir() if p.is_dir() or p.is_symlink())
+    except OSError:
+        others = []
+    # never the copy itself or a folder holding it (a probe's copy sits one folder down, in its own probe folder)
+    return found + [p for p in others if mine is None or (p.resolve() != mine and p.resolve() not in mine.parents)]
 
 
 def ensure_roots():
-    """The router's folder and its copies and history folders, owner-only."""
-    for path in (root(), copies_root(), history_root()):
-        _mkdir_private(path)
+    """The router's folder and its copies and history folders, owner-only, checked (lift brief 3, row 1)."""
+    check_root(make=True)
 
 
 # ---------- what a copy never carries (decision 2) ----------
@@ -103,8 +172,14 @@ def excluded(path):
     return None
 
 
-def scan(folder):
-    """Every path in `folder` a copy never carries, and every link, as (path, why), sorted. Links are never followed."""
+def _under(rel, ignored):
+    return any(rel == i.rstrip("/") or rel.startswith(i.rstrip("/") + "/") for i in ignored)
+
+
+def scan(folder, ignored=()):
+    """Every path in `folder` a copy never carries, and every link, as (path, why), sorted. Links are never followed.
+    Lift brief 1, row 7: a link under a path the base's ignore rules ignore (`ignored`, a `.venv` is full of them) is the
+    builder's own and never the change's, so it is passed over; a never-carry name (`.env`) stops the task anywhere."""
     folder = Path(folder)
     found = []
     for dirpath, dirnames, filenames in os.walk(folder, followlinks=False):
@@ -113,7 +188,7 @@ def scan(folder):
             full = here / name
             rel = full.relative_to(folder).as_posix()
             why = excluded(rel)
-            if full.is_symlink():
+            if full.is_symlink() and not _under(rel, ignored):
                 found.append((rel, "a link"))
             elif why:
                 found.append((rel, why))
@@ -197,7 +272,8 @@ def make(task_id, folder, base):
     try:
         made = export(["-C", folder], base, dest)
         _init_history(task_id)
-        snapshot(task_id, "base")
+        _write_rules(task_id, _base_rules(folder, base))  # lift brief 1, row 7: the base's ignore rules, the history's
+        snapshot(task_id, "base", paths=_kept_paths(dest))
     except BaseException:
         remove(task_id)
         raise
@@ -218,10 +294,67 @@ def _init_history(task_id):
     _h(task_id, ["hash-object", "-t", "tree", "-w", "--stdin"], input=b"")  # the empty tree GIT_ATTR_SOURCE names
 
 
-def snapshot(task_id, name):
-    """Record the copy as it is now under `refs/sr/<name>` (every file, a `.gitignore` in the copy notwithstanding) and
-    return the commit's id."""
-    _h(task_id, ["add", "--all", "--force", "--", "."])
+RULES_NAME = "exclude"  # <history>/info/exclude: the ignore rules the copy's history reads (lift brief 1, row 7)
+
+
+def _base_rules(folder, base):
+    """The project's top-level `.gitignore` at the task's base commit, never the copy's; with none, Turn on undo's
+    standard lines [my call: written to the history only, never into the copy as a file]."""
+    from router import projgit  # projgit reads projects; kept local
+    found = gitops.run(["-C", folder, "show", f"{base}:{projgit.GITIGNORE}"], check=False)
+    if found.returncode == 0:
+        return os.fsdecode(found.stdout)
+    return "\n".join(projgit.GITIGNORE_LINES) + "\n"
+
+
+def _write_rules(task_id, text):
+    info = history_of(task_id) / "info"
+    info.mkdir(mode=0o700, exist_ok=True)
+    (info / RULES_NAME).write_text(text)
+
+
+def ignore_rules(task_id):
+    """The ignore rules the task's copy is read with (the base's), or "" for a copy from before lift brief 1."""
+    try:
+        return (history_of(task_id) / "info" / RULES_NAME).read_text()
+    except OSError:
+        return ""
+
+
+def _rules_args(task_id):
+    path = history_of(task_id) / "info" / RULES_NAME
+    return [f"--exclude-from={path}"] if path.exists() else []
+
+
+def ignored_paths(task_id):
+    """The copy's paths the base's rules ignore (a folder ends with `/`), never reading a `.gitignore` in the copy."""
+    if not _rules_args(task_id):
+        return []
+    raw = _h(task_id, ["ls-files", "-z", "--others", "--ignored", "--directory", *_rules_args(task_id)]).stdout
+    return [os.fsdecode(p) for p in raw.split(b"\0") if p]
+
+
+def _kept_paths(dest):
+    return sorted(p.relative_to(dest).as_posix() for p in Path(dest).rglob("*") if p.is_file() or p.is_symlink())
+
+
+def snapshot(task_id, name, paths=None):
+    """Record the copy as it is now under `refs/sr/<name>` and return the commit's id. Lift brief 1, row 7 (2.60,
+    Limits): every file the history already holds, plus every new file the base's ignore rules don't ignore; a
+    `.gitignore` in the copy is never read, so a builder's edit to it never hides a file. `paths` (the base snapshot):
+    exactly these, every tracked file, even one the rules would ignore. A copy from before lift brief 1 (no rules) is
+    snapshotted whole, as before."""
+    if paths is not None:
+        _h(task_id, ["--literal-pathspecs", "add", "--force", "--pathspec-from-file=-", "--pathspec-file-nul"],
+           input=b"\0".join(os.fsencode(p) for p in paths))
+    elif _rules_args(task_id):
+        _h(task_id, ["add", "--update", "--", "."])
+        raw = _h(task_id, ["ls-files", "-z", "--others", *_rules_args(task_id)]).stdout
+        if raw.strip(b"\0"):
+            _h(task_id, ["--literal-pathspecs", "add", "--force", "--pathspec-from-file=-", "--pathspec-file-nul"],
+               input=raw)
+    else:
+        _h(task_id, ["add", "--all", "--force", "--", "."])
     tree = os.fsdecode(_h(task_id, ["write-tree"]).stdout).strip()
     previous = _h(task_id, ["rev-parse", "-q", "--verify", "refs/sr/latest"], check=False)
     args = ["commit-tree", tree, "-m", name]
@@ -322,12 +455,35 @@ class Change:
 _STATUS = {"A": "added", "M": "changed", "D": "deleted", "T": "changed"}
 
 
+WRITE_MARK = (".claude", ".cc-writes")  # lift brief 1 (L1, 6 Nov): Claude Code 2.1.319's own mark, seen in L1 and P1/P2
+
+
+def clear_write_mark(folder):
+    """Lift brief 1 (L1): Claude Code makes `.claude/.cc-writes`, an empty folder, in its working folder when its Bash
+    sandbox is on. Exactly that shape at the top level (two real folders, nothing else in either) is removed before the
+    copy is checked; anything more, a link or a file stays, and the check stops the task as before. rmdir only, so a
+    folder that gained an entry meanwhile is never removed."""
+    top = Path(folder) / WRITE_MARK[0]
+    inner = top / WRITE_MARK[1]
+    try:
+        if not (stat.S_ISDIR(top.lstat().st_mode) and stat.S_ISDIR(inner.lstat().st_mode)):
+            return False
+        if os.listdir(top) != [WRITE_MARK[1]] or os.listdir(inner):
+            return False
+        os.rmdir(inner)
+        os.rmdir(top)
+    except OSError:
+        return False
+    return True
+
+
 def change(task_id, name, since="base"):
     """Snapshot the copy as `name` and compare it with `since` (`base`, or brief 29: a piece's starting snapshot): the
     files added, changed and deleted, with their line counts (None for a binary file), the unified diff, and the problem
     that fails the call, if any: a path the copy never carries, a link, a file over MAX_FILE_BYTES or more than
     MAX_CHANGED files."""
-    found = scan(folder_of(task_id))
+    clear_write_mark(folder_of(task_id))
+    found = scan(folder_of(task_id), ignored_paths(task_id))
     commit = snapshot(task_id, name)
     flags = ["diff", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-color", "-z"]
     counts = {}
@@ -380,7 +536,8 @@ def _problem(task_id, changed, found):
 def problem_before_call(task_id):
     """Decision 7: the check before every file-mode call. A path the copy never carries or a link, which only an agent
     could have made, is the reason the task stops; None when the copy is clean."""
-    found = scan(folder_of(task_id))
+    clear_write_mark(folder_of(task_id))
+    found = scan(folder_of(task_id), ignored_paths(task_id))
     if not found:
         return None
     path, why = found[0]

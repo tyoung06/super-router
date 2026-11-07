@@ -84,7 +84,7 @@
   "substitute": null,
   "agent": null,
   "checker": null,
-  "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+  "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
  },
  "pid": null,
  "run_started_at": null,
@@ -331,6 +331,9 @@
  "questions": null,
  "models": null,
  "auto": null,
+ "connectors": null,
+ "instructions": null,
+ "playbooks": null,
  "calls": [
   {
    "call_id": "sr-20261019-112612-0036-s1",
@@ -370,7 +373,16 @@
    "prompt_file": null,
    "model": "sonnet",
    "effort": null,
-   "time_limit": null
+   "time_limit": null,
+   "abilities": null,
+   "less": null,
+   "commands": null,
+   "page_reads": null,
+   "subagents": null,
+   "tokens": null,
+   "turns": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "call_id": "sr-20261019-112612-0036-s2",
@@ -410,7 +422,16 @@
    "prompt_file": null,
    "model": "gpt-6.1-sol",
    "effort": null,
-   "time_limit": null
+   "time_limit": null,
+   "abilities": null,
+   "less": null,
+   "commands": null,
+   "page_reads": null,
+   "subagents": null,
+   "tokens": null,
+   "turns": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "call_id": "sr-20261019-112612-0036-s3",
@@ -450,7 +471,16 @@
    "prompt_file": null,
    "model": "grok-4.7-high",
    "effort": null,
-   "time_limit": null
+   "time_limit": null,
+   "abilities": null,
+   "less": null,
+   "commands": null,
+   "page_reads": null,
+   "subagents": null,
+   "tokens": null,
+   "turns": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "call_id": "sr-20261019-112612-0036-s4",
@@ -490,7 +520,16 @@
    "prompt_file": null,
    "model": "sonnet",
    "effort": null,
-   "time_limit": null
+   "time_limit": null,
+   "abilities": null,
+   "less": null,
+   "commands": null,
+   "page_reads": null,
+   "subagents": null,
+   "tokens": null,
+   "turns": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "call_id": "sr-20261019-112612-0036-c1",
@@ -537,7 +576,16 @@
    "prompt_file": null,
    "model": "gpt-6.1-sol",
    "effort": null,
-   "time_limit": null
+   "time_limit": null,
+   "abilities": null,
+   "less": null,
+   "commands": null,
+   "page_reads": null,
+   "subagents": null,
+   "tokens": null,
+   "turns": null,
+   "instructions": null,
+   "playbooks": null
   }
  ],
  "handoff": {

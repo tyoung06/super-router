@@ -9,8 +9,8 @@ amendment): a double fail or a plan-limit stop is an ended task whose card offer
 import json
 import re
 
-from router import (cardline, checking, fallback, fromblock, locks, log, nextsteps, presets, relay, resume, rounds,
-                    routing, runs, safety, split,
+from router import (cardline, checking, fallback, fromblock, locks, log, nextsteps, presets, relay, resume, roles, rounds,
+                    routing, runs, safety, settings, split,
                     splitview, state, takeover, teams)
 
 API_VERSION = 1
@@ -71,7 +71,13 @@ def state_of(conn, row, calls=None, loaded=None):
     parent = log.get_task(conn, row["parent"]) if log.is_piece(row) else None  # brief 29: a piece of any team
     return state.of(row, calls, plan=log.split_plan_of(parent) if parent is not None else None,
                     held=held(conn, row, calls, loaded), waiting=locks.waiting_on(runs.folder_of(conn), row),
-                    ordered=order_holder(conn, row) is not None)
+                    ordered=order_holder(conn, row) is not None,
+                    writes_waiting=_writes_waiting(conn, row))
+
+
+def _writes_waiting(conn, row):
+    from router import connread  # it reads connectors and mcp_client; kept local
+    return bool(log.connectors_of(row)) and connread.waiting(conn, row["task_id"])
 
 
 def preset_of(row, loaded):
@@ -158,7 +164,34 @@ def steps_of(row, calls, preset, waiting_on):
         chain = [{"stage": s.n, "role": s.role, "agent": s.agent} for s in preset.stages]
         if preset.checker and row["checker"]:
             chain.append({"stage": None, "role": "check", "agent": row["checker"]})
-    return {"chain": chain, "now": current_call(row, calls, preset, waiting_on)}
+    now = current_call(row, calls, preset, waiting_on)
+    if log.connectors_of(row):  # the connector brief (row 7): the plan call first, by whoever made it last
+        tools = [c for c in calls if c["kind"] == "tools"]
+        first = {"stage": None, "role": "tools", "agent": tools[-1]["agent"] if tools else "claude"}
+        if chain is None:  # Route's two steps from the record, as the page reads them
+            chain = [{"stage": None, "role": "do", "agent": row["agent"]}] if row["agent"] else []
+            if row["checker"]:
+                chain.append({"stage": None, "role": "check", "agent": row["checker"]})
+        chain = [first] + chain
+        if now is not None and _plan_open(row, calls):
+            now = {"kind": "tools", "stage": None, "role": None, "agent": first["agent"]}
+    return {"chain": chain, "now": now}
+
+
+def _plan_open(row, calls):
+    """Whether the plan call is still to come or to be made again: no tools call done, or the newest one failed and nothing
+    after it ran (the build waits on it)."""
+    from router import toolplan  # pure; kept local beside its one reader
+    if any(c["kind"] != "tools" for c in calls):
+        return False
+    tools = [c for c in calls if c["kind"] == "tools"]
+    if not tools or tools[-1]["status"] != "done":
+        return True
+    limits = {"calls": settings.connector_setting("connector_calls_max")[0],
+              "data": settings.connector_setting("connector_data_max")[0],
+              "code": settings.connector_setting("connector_code_max")[0]}
+    reasked = any(c["call_id"].endswith(toolplan.REASK) for c in tools)
+    return not toolplan.read(tools[-1]["text"], log.connectors_of(row), limits).ok and not reasked
 
 
 def task_view(conn, row, *, live=None, loaded=None, calls=None):
@@ -212,7 +245,34 @@ def task_view(conn, row, *, live=None, loaded=None, calls=None):
         **_plan_keys(conn, row, calls),
         "models": log.models_of(row) or None,  # brief 33.3 (decision 4): the task's own choices, or null
         "auto": _auto_keys(conn, row),  # brief 34 (decision 14): a run's plan, steps, budget, calls used, stop and copy
+        "connectors": connectors_of(conn, row),
+        # lift brief 1, rows 9 and 10: the project's CLAUDE.md/AGENTS.md and the playbooks as read at intake, or null
+        "instructions": log.instructions_of(row), "playbooks": _playbooks_view(conn, row),  # the connector brief (row 7): its connectors, planned calls and reads
     }
+
+
+def connectors_of(conn, row):
+    """The connector brief (row 7): a task's connectors, or None without one: the names as chosen, and each planned call
+    in plan order with its state and why, its arguments, each read's size, fetch time and data file, and a write's id.
+    Never a key: the rows hold none."""
+    snapshot = log.connectors_of(row)
+    if not snapshot:
+        return None
+    from router import connread  # it reads connectors and mcp_client; kept local
+    calls, drafts = [], iter(connread.read_drafts(row["result"] or ""))
+    for r in log.connector_calls_for(conn, row["task_id"]) if conn is not None else []:
+        done = r["state"] == "done" and r["kind"] == "read"
+        write = connread.is_write(r)
+        d = next(drafts, None) if write else None  # each write row is one block of the form, in order
+        calls.append({"k": r["k"], "connector": r["connector"], "tool": r["tool"], "kind": r["kind"], "state": r["state"],
+                      "why": r["why"], "args": json.loads(r["args"]) if r["args"] else {}, "chars": r["chars"],
+                      "fetched_at": r["finished_at"] if done else None,
+                      "data_file": f"tasks/{row['task_id']}/{r['file']}" if r["file"] else None,
+                      "result_id": r["result_id"],
+                      "link": r["link"] if "link" in r.keys() else None,  # lift brief 1, rider 23: Open in Postiz
+                      "draft": {"account": d["account"], "time": d["time"]} if d else None})
+    has_writes = any(c["draft"] is not None for c in calls)
+    return {"names": sorted(snapshot), "calls": calls, "risk": connread.RISK_LINE if has_writes else None}
 
 
 def _auto_keys(conn, row):
@@ -267,6 +327,20 @@ def _text_only_offer(row, savable):
     if not savable or log.is_piece(row) or folder is None or spec.read_text(folder) is not None:
         return True, None
     return True, {"path": spec.FILE}
+
+
+def _playbooks_view(conn, row, *, text=False):
+    """Lift brief 1, row 10: each playbook as read at intake. Lift brief 2, row 1 (friction, L4): the log's JSON (every
+    page poll) carries its name, command, characters and hash; only `sr show --json` (Details) adds the whole text, from
+    the task's own copy."""
+    record = log.playbooks_of(row)
+    if not record:
+        return None
+    if not text:
+        return [dict(r) for r in record]
+    from router import playbooks  # it reads settings; kept local
+    texts = {p.name: p.text for p in playbooks.copy_of(rounds.log_folder(conn), row)} if conn is not None else {}
+    return [{**r, "text": texts.get(r.get("name"))} for r in record]
 
 
 def task_spec(conn, row):
@@ -378,7 +452,18 @@ def call_view(call, order, calls=(), folder=None, pins=None):
             "prompt_file": rounds.prompt_file(folder, call, order),
             # brief 33.3 (decision 7): the model asked (an older row as its agent ran then), its effort and time limit
             "model": models.asked_of(call, pins) if call["agent"] in models.AGENTS else None,
-            "effort": _get(call, "effort"), "time_limit": _get(call, "time_limit")}
+            "effort": _get(call, "effort"), "time_limit": _get(call, "time_limit"),
+            # lift brief 1, row 3: the call's abilities as it ran, and the one line when it ran with less than its role allows
+            "abilities": log.call_abilities_of(call), "less": roles.less_line(log.call_abilities_of(call)),
+            # lift brief 1, rows 4, 6, 9 and 10: the call's commands ({ran, failed, file}) and page reads ([{url, chars}]),
+            # and how the project's CLAUDE.md/AGENTS.md and the task's playbooks went with it
+            "commands": log.call_commands_of(call), "page_reads": log.call_page_reads_of(call),
+            # lift brief 3, row 5: the call's sub-agents and a Claude call's own tokens and turns, here alone (never in
+            # `sr log --json`, status or on the page: rules 2.62, Status and JSON)
+            "subagents": (log.call_abilities_of(call) or {}).get("subagents"),
+            "tokens": (log.served_of(call) or {}).get("tokens"), "turns": (log.served_of(call) or {}).get("turns"),
+            "instructions": (log.context_of(call) or {}).get("instructions"),
+            "playbooks": (log.context_of(call) or {}).get("playbooks")}
 
 
 def _letter_of(items, agent):
@@ -640,6 +725,7 @@ def show_view(conn, row, *, live=None, loaded=None, roster=None, available=None,
     return {"api_version": API_VERSION, **task_view(conn, row, live=live, loaded=loaded, calls=calls),
             "calls": [call_view(c, k, calls, rounds.log_folder(conn), pins) for k, c in enumerate(calls, 1)],
             "handoff": _handoff(row, build), "memory_stored": log.memory_of(row), "memory_given": _memory_given(build),
+            "playbooks": _playbooks_view(conn, row, text=True),  # lift brief 2, row 1: the text on show alone
             "candidates": candidates, "pick": pick, "votes": votes, "tally": tally,
             "attacks": _attacks(view, row) if _mode(row) in log.CHAINED_MODES else None,
             # brief 32 (decision 16): the lists on a lettered redteam task only, so an old task's JSON is as it was

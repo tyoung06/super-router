@@ -273,7 +273,8 @@ def test_signed_out_is_never_probed(state_path):
 def test_a_cursor_slot_is_refused_before_any_row_when_the_canaries_fail(state_path, monkeypatch, tmp_path, capsys):
     from tests.test_json_actions import World
     world = World(monkeypatch, tmp_path, capsys)
-    canaries = CursorCanaries(state_path, A2, "fail")
+    monkeypatch.setitem(cli.online.CHECKS, "cursor", lambda: cli.online.Answer((True, None)))  # signed in here: the
+    canaries = CursorCanaries(state_path, A2, "fail")  # canaries decide (lift brief 2: World marks Cursor signed out)
     monkeypatch.setattr(cli, "_workers", lambda environ, model, cursor_model=None: (world.worker, world.chatgpt, lambda *a, **k: "x"))
     monkeypatch.setattr(cli.probes, "cursor_ready", functools.partial(
         probes.cursor_ready, ready=_ready_for(state_path, A2), check=canaries, installed=lambda: A2, now=T0))

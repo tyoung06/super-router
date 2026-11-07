@@ -70,8 +70,8 @@
  "no_split": null,
  "piece_of": null,
  "router_notes": {
-  "hash": "8b61a57199701a87",
-  "chars": 330,
+  "hash": "bd85c712a264ce2e",
+  "chars": 399,
   "file": "tasks/sr-20261019-095100-000b/router-notes.md"
  },
  "spec": null,
@@ -94,6 +94,9 @@
  "questions": null,
  "models": null,
  "auto": null,
+ "connectors": null,
+ "instructions": null,
+ "playbooks": null,
  "calls": [
   {
    "call_id": "sr-20261019-095100-000b",
@@ -145,7 +148,25 @@
    "prompt_file": "tasks/sr-20261019-095100-000b/01-do-claude-prompt.md",
    "model": "claude-sonnet-5-5",
    "effort": null,
-   "time_limit": 600
+   "time_limit": 3600,
+   "abilities": {
+    "asked": [
+     "search"
+    ],
+    "off": {
+     "search": "Claude's search check hasn't passed on this Claude Code"
+    },
+    "on": [],
+    "role": "answer"
+   },
+   "less": "Ran without search: Claude's search check hasn't passed on this Claude Code",
+   "commands": null,
+   "page_reads": null,
+   "subagents": null,
+   "tokens": null,
+   "turns": null,
+   "instructions": null,
+   "playbooks": null
   }
  ],
  "handoff": null,

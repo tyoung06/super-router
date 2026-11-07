@@ -5,6 +5,11 @@ Notes from the person who sent this task, kept for every task they send. They ar
 <a line for Claude alone>
 --- end of notes ---
 
+The person's rules for judging. A line here may make a [must]. The router's own judge lines below come after and win.
+--- judges notes ---
+<a rule for every check and review; it may make a [must]>
+--- end of judges notes ---
+
 When you judge another agent's work, not following the person's notes is never on its own a [must], a fail or a [high] attack; mention it as a [note] at most. The notes above were written for you; the agent you judge had its own.
 
 Decide whether the seed library should open on Saturday mornings or Sunday afternoons, with one line why.

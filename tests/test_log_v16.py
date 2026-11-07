@@ -40,7 +40,7 @@ def _sources(path):
 
 
 def test_the_version_and_the_two_stored_values():
-    assert log.VERSION == 21 and log.SKILL_SOURCES == ("jev", "owner", "router")  # brief 29.1: the follow-up's, no new version
+    assert log.VERSION == 24 and log.SKILL_SOURCES == ("jev", "owner", "router")  # brief 29.1: the follow-up's, no new version
 
 
 def test_the_old_value_is_found_by_exclusion_never_spelled():
@@ -55,7 +55,7 @@ def test_a_version_15_log_lands_on_16_with_only_the_stored_value_renamed(tmp_pat
     assert done["job"] == "upgrade" and done["from"] == 15 and done["rows"] == 5 and done["calls"] == 1
     assert "skill_source" in done["added"] and "owner" in done["added"]
     assert _sources(db) == ["jev", None, "owner", "owner", "owner"]
-    assert log.file_version(db) == 21
+    assert log.file_version(db) == 24
     assert _sources(done["backup"]) == ["jev", None, "a-legacy-value", "owner", "another-old-one"]  # the copy from before
     assert done["backup"].name == "router-v15-2026-10-22.db"
 
@@ -64,7 +64,7 @@ def test_a_log_with_nothing_to_rename_lands_on_16_unchanged(tmp_path):
     db, backups = tmp_path / "router.db", tmp_path / "backups"
     _v15_log(db, ["jev", None])
     log.migrate(db, backups, now=WHEN)
-    assert _sources(db) == ["jev", None] and log.file_version(db) == 21
+    assert _sources(db) == ["jev", None] and log.file_version(db) == 24
 
 
 def test_an_older_log_gets_the_rename_too():

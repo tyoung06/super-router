@@ -208,6 +208,11 @@ def probing(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(cli.cursor_probe, "command_check", lambda *a, **k: (lambda: SimpleNamespace(
         standing="2026.10.22-27dcf5f", skipped=None)))
     monkeypatch.setattr(cli.files_probe, "probe", lambda **kw: _result(True, calls=1, found=lambda: {}))
+    # lift brief 1 (rows 4 and 6): Claude's commands and page-read checks, faked to pass as every other check is
+    monkeypatch.setattr(cli.commands_probe, "probe", lambda **kw: _result(True))
+    monkeypatch.setattr(cli.pages_probe, "probe", lambda **kw: _result(True))
+    monkeypatch.setattr(cli.subagents_probe, "probe", lambda **kw: _result(True))  # lift brief 3, row 3
+    monkeypatch.setattr(cli.probes, "record_key", lambda path, key, result: None)
     return world
 
 
@@ -226,7 +231,8 @@ def test_d_sr_probe_json_carries_probe_on_a_pass(probing, monkeypatch):
     monkeypatch.setattr(cli.claude_probe, "command_check", lambda *a, **k: (lambda: _result(True)))
     code, found = _probe_json(probing)
     assert code == 0
-    assert set(found["probe"]) == {"chatgpt", "claude_search", "claude_web_files", "claude_files", "cursor"}
+    assert set(found["probe"]) == {"chatgpt", "claude_search", "claude_web_files", "claude_files", "claude_commands",
+                                   "claude_pages", "claude_subagents", "cursor"}  # lift brief 3: the sub-agent check
     assert found["probe"]["claude_search"]["passed"] is True and "record" not in found["probe"]["claude_search"]
 
 

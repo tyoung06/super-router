@@ -717,16 +717,8 @@ def own_work(preset):
     return pairs
 
 
-# Rules v2.28 (Relay, slots; Cursor): until rule 12 is met, Cursor may fill `versus` a or b and nothing else (it
-# builds a candidate and reviews the other, and the owner picks). Brief 32 (decision 12, the owner's D25): and redteam's
-# `attack` or `attack2`, never its `check`. An agent not named here may fill any slot it is live for. Read by
-# slot_refusals.
-SLOTS_FOR = {"cursor": {"versus": ("a", "b"), "redteam": ("attack", "attack2")}}
-
-
-def slot_allowed(agent, preset_name, slot):
-    allowed = SLOTS_FOR.get(agent)
-    return allowed is None or slot in allowed.get(preset_name, ())
+# Lift brief 2, row 8 (K4): any live agent may fill any slot (Cursor's fixed list, SLOTS_FOR, is gone); the slot rules that
+# stay are a preset's own (never judging its own work, the agents a slot pair must differ in).
 
 
 # Brief 29: the chain in plain words, read by status's presets, status's `split.teams` and the planner's menu (moved here
@@ -750,26 +742,8 @@ def chain(preset):
     return " → ".join(parts)
 
 
-# Rules v2.28, Cursor: a slot one of these agents fills is refused on a --project task (no handoff to Cursor). Brief 32
-# (decision 13, reopening D21 for the attack slots alone): but for the slots PROJECT_ALLOWS names, where it gets the
-# project as text, as every attack does.
-PROJECT_REFUSES = ("cursor",)
-PROJECT_ALLOWS = {"cursor": {"redteam": ("attack", "attack2")}}
-
-
-def project_refused(agent, preset_name, slot):
-    """Whether `agent` in `slot` of `preset_name` is refused on a --project task."""
-    return agent in PROJECT_REFUSES and slot not in PROJECT_ALLOWS.get(agent, {}).get(preset_name, ())
-
-
-def project_held(preset):
-    """The slots of a (filled) preset a --project task refuses for the agent in them, in file order."""
-    return [s.name for s in preset.slots if project_refused(s.agent, preset.name, s.name)]
-
-
-def project_refuses_in(preset_name, slot, agents=PROJECT_REFUSES):
-    """Status (decision 13): the agents a project refuses in this slot, so the page offers only the others there."""
-    return [a for a in agents if project_refused(a, preset_name, slot)]
+# Lift brief 2, row 8 (K4): PROJECT_REFUSES and PROJECT_ALLOWS are gone: Cursor fills any slot on a --project task, in
+# text (a builder slot in file mode from the file view, row 5).
 
 
 def takes_project(preset):
@@ -813,10 +787,6 @@ def plan_shape(preset):
     return replace(preset, stages=tuple(stages))
 
 
-def _allowed_text(agent):
-    return "; ".join(f"{name} {' or '.join(slots)}" for name, slots in SLOTS_FOR[agent].items())
-
-
 def slot_refusals(preset, flags, roster, available=None):
     """(filled preset, []) for `--<slot> <agent>` flags ([(slot, agent or None)], in the order typed), or
     (None, [reason, ...]): each refusal of rules v2.21 in its own words. The caller still asks problems() of the
@@ -838,8 +808,6 @@ def slot_refusals(preset, flags, roster, available=None):
             reasons.append(f"{agent} is not live, so it can't fill slot {slot}.")
         elif available is not None and not available(agent).available:  # brief 24: a flag is never refilled
             reasons.append(f"{agent} can't fill slot {slot}: {available(agent).why}.")
-        elif not slot_allowed(agent, preset.name, slot):  # rules v2.28, Cursor
-            reasons.append(f"{agent} may fill {_allowed_text(agent)} only (rules v2.28, Cursor), not {preset.name} {slot}.")
         else:
             chosen[slot] = agent
         seen.add(slot)

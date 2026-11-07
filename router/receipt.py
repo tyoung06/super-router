@@ -29,6 +29,12 @@ REFUSAL_CODES = (
     "bad_model",
     # brief 34 (decisions 1 and 7): `sr auto --on` refused with nothing written; a run stopped at its budget
     "auto_refused", "budget",
+    # the connector brief (rows 4, 5 and 9): a bad name or URL, a server never_connect matches or a tool it won't run, a
+    # server that didn't answer, a key refused; and the plan call's contract still missing after its re-ask
+    "bad_connector", "connector_refused", "connector_down", "bad_key", "contract_miss",
+    # lift brief 1 (rows 4, 9 and 10): a site `sr commands domains` won't put on the list; a project's CLAUDE.md or
+    # AGENTS.md holding a key; a playbook Add, Remove or a task's --playbook refused
+    "bad_domain", "instructions_refused", "playbook_refused",
 )
 
 

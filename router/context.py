@@ -354,8 +354,7 @@ def fit_all(prompt, handoff, entries, tag, limit, cap, lead=""):
     lines = handoff.total if handoff is not None else 0
     if limit is None:
         return full, lines, list(entries), True
-    for keep in range(len(entries), -1, -1):
-        kept = list(entries[:keep])
+    for kept in memory.trim_order(entries):  # the connector brief, row 2: matches, the last task, then the newest
         if length(full, kept, True) <= limit:
             return full, lines, kept, True
     if lead and length(full, [], False) <= limit:  # brief 30: the notes out whole, the memory block already out
@@ -395,6 +394,20 @@ def _spec_for(conn, task, kind, role):
     return spec.block_for(name, text, judge=notes.judging(kind, role)), spec.record_of(text, owner)
 
 
+def _instructions_for(conn, task, agent, kind, role):
+    """Lift brief 1, row 9: the project's CLAUDE.md/AGENTS.md block this call gets from the task's copy: pointer lines on
+    a call that can read its copy, else each file inline (or left out past its cap); the judge's note line on a judging
+    call. (block, {file: how it was sent}), or ("", None)."""
+    from router import filecalls, instructions, notes, rounds  # each reads this module's neighbours; kept local
+    if conn is None:
+        return "", None
+    found = instructions.copy_of(rounds.log_folder(conn), task)
+    if not found:
+        return "", None
+    in_copy = filecalls.in_copy(task, kind, role, agent)  # lift brief 2, row 4: ChatGPT too, once it builds in its copy
+    return instructions.block_for(found, in_copy=in_copy, judge=notes.judging(kind, role))
+
+
 def _so_far_for(conn, task):
     """Brief 33.2 (decision 9): on a plan task that revises another, the current plan as docs/PLAN.md renders it, with its
     ticks, as the PLAN SO FAR block; "" on any other task."""
@@ -427,6 +440,36 @@ def _answers_for(task):
 
 def attach(prompt, task, agent, secrets, *, limit=None, handoff=None, conn=None, hindsight=None, reuse=None, kind=None,
            role=None):
+    """Every call's blocks (`_attach`), with lift brief 1's playbooks first after the task (row 10): a doer's and a
+    planner's whole, a judge's with the note line; never Grok's, Jev's or a vote's. The call's record keeps which went, or
+    that Grok went without."""
+    block, record = _playbooks_for(conn, task, agent, kind, role)
+    if block:
+        prompt = f"{prompt}\n\n{block}"
+    found, context_record, memory_record = _attach(prompt, task, agent, secrets, limit=limit, handoff=handoff, conn=conn,
+                                                   hindsight=hindsight, reuse=reuse, kind=kind, role=role)
+    if record is not None:
+        context_record = {**(context_record or {}), "playbooks": record}
+    return found, context_record, memory_record
+
+
+def _playbooks_for(conn, task, agent, kind, role):
+    """Lift brief 1, row 10: (the playbook block, the call's record) from the task's own copy, or ("", None) for none."""
+    from router import playbooks, rounds  # both read this module's neighbours; kept local
+    if conn is None or task is None:
+        return "", None
+    found = playbooks.copy_of(rounds.log_folder(conn), task)
+    if not found:
+        return "", None
+    names = [p.name for p in found]
+    block = playbooks.block_for(found, agent=agent, kind=kind, role=role)
+    if not block:
+        return "", {"names": names, "left_out": "grok" if agent == "grok" else "not this call's role"}
+    return block, {"names": names}
+
+
+def _attach(prompt, task, agent, secrets, *, limit=None, handoff=None, conn=None, hindsight=None, reuse=None, kind=None,
+            role=None):
     """(prompt, context record, memory record): the router notes first (brief 30), then the prompt with the handoff
     block, then the memory block, last; the call's context record (`{"project", "lines", "total", "text"}` or
     `{"project", "left_out": True, "total"}`, None without a project; brief 30 adds `notes`, the sections sent or
@@ -450,19 +493,31 @@ def attach(prompt, task, agent, secrets, *, limit=None, handoff=None, conn=None,
         step = plan.step_text(conn, task, kind)
         if step:
             prompt = f"{prompt}\n\n{step}"
+    connector_record = None
+    if conn is not None:  # the connector brief (row 6): the data block, where --from sits; part of the prompt, never cut
+        from router import connread, notes  # connread reads connectors; kept local like this function's other neighbours
+        block = connread.render(conn, task)
+        if block:
+            prompt = connread.with_block(prompt, block, judging=notes.judging(kind, role))
+            connector_record = connread.record_of(conn, task, block)
     if not name and not tag:
         if not lead:
-            return prompt, _with_from(None, carried), None
+            return prompt, _with_connector(_with_from(None, carried), connector_record), None
         limit = limit_for(agent) if limit is None else limit
         if limit is not None and len(lead) + len(prompt) > limit:  # decision 6: left out whole, the call never failed
             from router import notes
-            return prompt, _with_from({"notes": notes.left_out(notes_record)}, carried), None
-        return f"{lead}{prompt}", _with_from({"notes": notes_record}, carried), None
+            return prompt, _with_connector(_with_from({"notes": notes.left_out(notes_record)}, carried),
+                                           connector_record), None
+        return f"{lead}{prompt}", _with_connector(_with_from({"notes": notes_record}, carried), connector_record), None
     handoff = (handoff or load(name, secrets)) if name else None
     limit = limit_for(agent) if limit is None else limit
     entries, base = memory.for_call(conn, task, hindsight, secrets, reuse=reuse)
     cap = settings.memory_setting("memory_max_chars")[0]
     spec_block, spec_record = _spec_for(conn, task, kind, role) if name else ("", None)  # brief 33.2 (decision 2)
+    # lift brief 1, row 9: the project's own CLAUDE.md/AGENTS.md, after the spec; on Grok it gives way with it, whole
+    instructions_block, instructions_sent = _instructions_for(conn, task, agent, kind, role) if name else ("", None)
+    if instructions_block:
+        spec_block = f"{spec_block}\n\n{instructions_block}" if spec_block else instructions_block
     h_text, h_lines, kept, notes_in, spec_in = fit_with_spec(prompt, handoff, entries or [], tag, limit, cap, lead=lead,
                                                              spec=spec_block)
     if lead and notes_in:
@@ -490,6 +545,9 @@ def attach(prompt, task, agent, secrets, *, limit=None, handoff=None, conn=None,
     if spec_record is not None:  # brief 33.2 (decision 2.7): the spec as sent, or left out for Grok's limit
         from router import spec
         record = {**(record or {}), "spec": spec_record if spec_in else spec.left_out(spec_record)}
+    if instructions_sent is not None:  # lift brief 1, row 9: how each file went, or that it gave way for Grok's limit
+        record = {**(record or {}), "instructions": instructions_sent if spec_in else
+                  {file: "left_out" for file in instructions_sent}}
     memory_record = None
     if base is not None:
         if kept:
@@ -504,7 +562,12 @@ def attach(prompt, task, agent, secrets, *, limit=None, handoff=None, conn=None,
                 memory_record.update({"with": len(f"{prompt}\n\n{memory_part(tag, entries, cap)}"), "limit": limit})
         else:
             memory_record = {**base, "sent": 0}
-    return prompt, _with_from(record, carried), memory_record
+    return prompt, _with_connector(_with_from(record, carried), connector_record), memory_record
+
+
+def _with_connector(record, found):
+    """The connector brief (row 6): the context record with the data block it carried ({calls, chars}), or as it was."""
+    return record if found is None else {**(record or {}), "connectors": found}
 
 
 def _with_from(record, carried):

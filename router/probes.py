@@ -64,6 +64,8 @@ def record_failure(path, key, version, kind, reason, now=None, found=None):
     data[f"{key}_failure"] = {"version": version, "kind": kind, "reason": reason,
                               "at": _now(now).isoformat(timespec="seconds"),
                               **({"found": found} if found is not None else {})}
+    if key in search.ROOTED_KEYS:  # lift brief 3, row 1: a copy check's failure keeps the root it ran in
+        data[f"{key}_failure"]["root"] = search.copies_root_now()
     path.write_text(json.dumps(data, indent=2) + "\n")
 
 
@@ -83,6 +85,8 @@ def held_back_in(data, key, version, now=None):
     """`held_back` on probe_state.json's contents already read (build brief 24: availability is pure)."""
     found = (data or {}).get(f"{key}_failure")
     if not isinstance(found, dict) or found.get("version") != version or _old_rule(key, found):
+        return None
+    if not search.same_root(key, found):  # lift brief 3, row 1: a failure at another copies root holds nothing back
         return None
     if found.get("kind") == RAN_FAILED:
         return found
@@ -361,3 +365,99 @@ def files_gate(state_path, *, folder, out, check, version=search.claude_version,
             out(f"probe: {why}")
             return False, why
     return ready
+
+
+# ---------- lift brief 1 (rows 4 and 6) and lift brief 2 (row 2): a check per agent, kept per installed version ----------
+
+TOOL_NAMES = {"claude": "Claude Code", "chatgpt": "Codex", "cursor": "Cursor's agent"}
+
+
+def agent_version(agent):
+    """The installed version's reader by agent (lift brief 2, row 2): never a model call."""
+    if agent == "chatgpt":
+        from router import codex_probe  # kept local: it reads the worker
+        return codex_probe.codex_version()
+    if agent == "cursor":
+        return cursor_worker.installed_version()
+    return search.claude_version()
+
+
+def _result_version(result):
+    return getattr(result, "version", None) or getattr(result, "claude_version", None) or "unknown"
+
+
+def record_key(state_path, key, result, now=None):
+    """What a check named `key` found, kept per installed version (the result's `version`, or Claude's
+    `claude_version`): a pass (any failure cleared), or the failure with its kind (could not run, or ran and failed).
+    Returns the kind, or None on a pass."""
+    version = _result_version(result)
+    if result.passed:
+        search.record_pass(state_path, version, now, key=key)
+        clear_failure(state_path, key)
+        return None
+    search.clear(state_path, key=key)
+    kind = COULD_NOT_RUN if could_not_run(result) else RAN_FAILED
+    if version != "unknown":
+        record_failure(state_path, key, version, kind, _reason(result), now)
+    return kind
+
+
+def key_why(state_path, key, words, version, now=None, *, agent="claude"):
+    """Why the check `key` (named `words`) is off on the agent's `version`, or None when it passed. Pure."""
+    tool = TOOL_NAMES.get(agent, agent)
+    if version in (None, "unknown"):
+        return f"{tool} gave no version, so its {words} can't be read"
+    if search.ready(state_path, version, key):
+        return None
+    found = held_back(state_path, key, version, now)
+    if found is not None and found.get("kind") == RAN_FAILED:
+        return f"{tool} {version}'s {words} failed ({found.get('reason')})"
+    if found is not None:
+        return f"{tool} {version}'s {words} could not run ({found.get('reason')}); it is tried again {_retry_at(found)}"
+    return f"{tool} {version}'s {words} hasn't run yet"
+
+
+def key_gate(state_path, key, words, *, folder, out, check, agent="claude", version=None, now=None, sleep=time.sleep):
+    """The gate a call asks (rules 2.60: probes run themselves): (True, None) when the check `key` passed on the agent's
+    installed version; with no pass and no failure holding it back, the check runs first (`check`, one call of that
+    agent), one probe of that agent at a time by its lock (`probe-claude`, `probe-chatgpt`); else (False, why)."""
+    read_version = version or (lambda: agent_version(agent))
+    tool = TOOL_NAMES.get(agent, agent)
+    noun = {"claude": "Claude", "chatgpt": "ChatGPT", "cursor": "Cursor"}.get(agent, agent)
+
+    def why(installed):
+        return key_why(state_path, key, words, installed, now, agent=agent)
+
+    def ready():
+        try:
+            installed = read_version()
+        except Exception:  # noqa: BLE001 (a version that can't be read reads "unknown": the ability stays off)
+            installed = "unknown"
+        if installed == "unknown":
+            return False, why(installed)
+        if search.ready(state_path, installed, key):
+            return True, None
+        if held_back(state_path, key, installed, now):
+            return False, why(installed)
+        with locks.held(f"probe-{agent}", folder=folder, task_id=runs.current(), on="probe", sleep=sleep):
+            if search.ready(state_path, installed, key):
+                return True, None
+            if held_back(state_path, key, installed, now):
+                return False, why(installed)
+            out(f"probe: {words} has no pass on {tool} {installed}; probing (one {noun} call)")
+            result = check()
+            if record_key(state_path, key, result, now) is None:
+                out(f"probe: {words} passed on {tool} {_result_version(result)}")
+                return True, None
+            found = why(_result_version(result))
+            out(f"probe: {found}")
+            return False, found
+    return ready
+
+
+def record_survivor(state_path, version, now=None):
+    """Lift brief 1, row 2 (the owner's Q2): a process that outlived a commands call's sweep turns commands off on that
+    Claude Code version, as a failed commands check does."""
+    from router import commands_probe  # it reads callrun and the workers; kept local
+    record_failure(state_path, commands_probe.KEY, version, RAN_FAILED, "a process outlived the call's sweep", now)
+    search.clear(state_path, key=commands_probe.KEY)

@@ -25,21 +25,24 @@ def _key():
 def test_the_tracked_default_is_the_six_headings_with_one_blank_line_after_each_and_nothing_else():
     assert notes.DEFAULT_PATH.read_text() == "".join(f"## {h}\n\n" for h in SIX)
     found = notes.parse(notes.DEFAULT_PATH.read_text())
-    assert found.problem is None and found.state == "blank" and set(found.sections) == {k for k, _ in notes.SECTIONS}
+    assert found.problem is None and found.state == "blank"
+    assert set(found.sections) == {k for k, _ in notes.OLD_SECTIONS}  # lift brief 1: the old file's six; Judges is a piece
 
 
 def test_while_the_local_file_is_missing_the_router_reads_the_default():
-    assert not notes.PATH.exists()
+    # lift brief 1, row 8: with no pieces folder and no local file, the notes are blank (nothing is imported or sent)
+    assert not notes.PATH.exists() and not notes.PIECES_DIR.exists()
     found = notes.read()
-    assert found.default is True and found.state == "blank" and found.text == notes.DEFAULT_PATH.read_text()
+    assert found.default is True and found.state == "blank" and found.text == "" and not notes.PIECES_DIR.exists()
 
 
 def test_the_local_file_wins_once_it_is_there():
-    notes.PATH.write_text(SET)
+    notes.PATH.write_text(SET)  # lift brief 1, row 8: imported into the pieces at this first read
     found = notes.read()
-    assert found.default is False and found.state == "set"
+    assert found.default is False and found.state == "set" and found.pieces and found.imported_at
     assert found.sections["all_agents"] == "Use metric units." and found.sections["chatgpt"] == ""
-    assert found.chars == {"all_agents": 17, "claude": 14, "chatgpt": 0, "grok": 18, "cursor": 0, "planner": 34}
+    assert found.chars == {"all_agents": 17, "claude": 14, "chatgpt": 0, "grok": 18, "cursor": 0, "planner": 34,
+                           "judges": 0}
 
 
 def test_the_gitignore_keeps_the_local_file_out_and_the_default_in(real_git):
@@ -47,6 +50,8 @@ def test_the_gitignore_keeps_the_local_file_out_and_the_default_in(real_git):
     ignored = __import__("subprocess").run(["git", "-C", str(root), "check-ignore", "-q", "config/router-notes.md"])
     kept = __import__("subprocess").run(["git", "-C", str(root), "check-ignore", "-q", "config/router-notes.default.md"])
     assert ignored.returncode == 0 and kept.returncode == 1
+    pieces = __import__("subprocess").run(["git", "-C", str(root), "check-ignore", "-q", "config/router-notes/judges.md"])
+    assert pieces.returncode == 0  # lift brief 1, row 8: the pieces never go in git
 
 
 # ---------- the format (decision 2) ----------
@@ -124,26 +129,30 @@ def test_sr_notes_prints_the_default_with_counts_state_cap_and_hash():
     lines = []
     assert cli.cmd_notes([], out=lines.append) == 0
     shown = "\n".join(lines)
-    assert "## All agents" in shown and "blank" in shown and notes.digest(notes.DEFAULT_PATH.read_text()) in shown
-    assert "6,000" in shown
+    assert "--- All agents (all-agents.md" in shown and "--- Judges (judges.md" in shown and "blank" in shown
+    assert notes.digest("") in shown and "8,000" in shown  # lift brief 1: each piece's cap
 
 
 def test_sr_notes_json_gives_the_text_counts_and_hash():
     notes.PATH.write_text(SET)
     code, out = _run(["notes", "--json"])
     assert code == 0
-    doc = out.document
-    assert doc["notes"]["text"] == SET and doc["notes"]["state"] == "set" and doc["notes"]["hash"] == notes.digest(SET)
-    assert doc["notes"]["sections"]["grok"] == 18 and doc["notes"]["max"] == 6000
-    assert doc["notes"]["grok"] == {"share": 35, "limit": settings.grok_prompt_limit()[0], "line": notes.GROK_SHARE_LINE}
+    doc = out.document["notes"]
+    assert doc["texts"]["grok"] == "Name the accounts." and doc["texts"]["judges"] == "" and doc["state"] == "set"
+    assert doc["hash"] == notes.digest(notes.render(notes.read().sections)) and doc["imported_at"]
+    assert doc["sections"]["grok"] == 18 and doc["max"] == 8000
+    assert doc["grok"] == {"share": 35, "limit": settings.grok_prompt_limit()[0], "line": notes.GROK_SHARE_LINE,
+                           "warning": None}
+    assert [p["key"] for p in doc["pieces"]] == ["all_agents", "claude", "chatgpt", "grok", "cursor", "planner", "judges"]
 
 
 def test_save_writes_the_whole_file_mode_600_and_prints_the_counts():
-    code, out = _run(["notes", "save", "--json", "--", SET])
+    code, out = _run(["notes", "save", "--json", "--piece", "claude", "--", "Keep it short."])
     assert code == 0, out.message
-    assert notes.PATH.read_text() == SET and stat.S_IMODE(os.stat(notes.PATH).st_mode) == 0o600
-    assert out.extra_any == {} and out.extra["notes"]["state"] == "set" and out.extra["notes"]["hash"] == notes.digest(SET)
-    assert "Saved the router notes" in out.message
+    piece = notes.PIECES_DIR / "claude.md"
+    assert piece.read_text() == "Keep it short." and stat.S_IMODE(os.stat(piece).st_mode) == 0o600
+    assert out.extra_any == {} and out.extra["notes"]["state"] == "set"
+    assert "Saved the router notes' Claude piece" in out.message
 
 
 @pytest.mark.parametrize("text,code_word", [
@@ -152,28 +161,32 @@ def test_save_writes_the_whole_file_mode_600_and_prints_the_counts():
 ])
 def test_save_refuses_with_nothing_written_naming_the_line(text, code_word):
     notes.PATH.write_text(SET)
-    code, out = _run(["notes", "save", "--json", "--", text])
-    assert code == 2 and out.code == code_word and "line" in out.message
-    assert notes.PATH.read_text() == SET  # nothing written
+    notes.read()  # the import
+    if code_word == "notes_invalid":  # lift brief 1: a piece is free text; past its cap is its one shape refusal
+        text = "zebra " * 2000
+    code, out = _run(["notes", "save", "--json", "--piece", "claude", "--", text])
+    assert code == 2 and out.code == code_word and ("line" in out.message or "at most" in out.message)
+    assert (notes.PIECES_DIR / "claude.md").read_text() == "Keep it short."  # nothing written
     assert "0123456789abcdef" not in out.message and "zebra" not in out.message
 
 
 def test_expect_refuses_a_file_changed_since():
-    code, out = _run(["notes", "save", "--expect", notes.digest(notes.DEFAULT_PATH.read_text()), "--json", "--", SET])
-    assert code == 0, out.message  # the default's hash while there is no file
-    code, out = _run(["notes", "save", "--expect", notes.digest("something else"), "--json", "--", "## Claude\nnew\n"])
-    assert code == 2 and out.code == "notes_changed" and notes.PATH.read_text() == SET
+    code, out = _run(["notes", "save", "--piece", "claude", "--expect", notes.digest(""), "--json", "--", "short"])
+    assert code == 0, out.message  # an empty piece's hash while there is none
+    code, out = _run(["notes", "save", "--piece", "claude", "--expect", notes.digest("something else"), "--json", "--",
+                      "new"])
+    assert code == 2 and out.code == "notes_changed" and (notes.PIECES_DIR / "claude.md").read_text() == "short"
 
 
 def test_a_failure_part_way_leaves_the_old_file(monkeypatch):
-    notes.PATH.write_text(SET)
+    notes.save("old", piece="claude")
 
     def boom(src, dst):
         raise OSError("disk full")
     monkeypatch.setattr(os, "replace", boom)
     with pytest.raises(OSError):
-        notes.save("## Claude\nnew\n")
-    assert notes.PATH.read_text() == SET and [p.name for p in notes.PATH.parent.glob(".router-notes-*")] == []
+        notes.save("new", piece="claude")
+    assert (notes.PIECES_DIR / "claude.md").read_text() == "old" and list(notes.PIECES_DIR.glob(".piece-*")) == []
 
 
 def test_save_holds_the_notes_lock(monkeypatch):
@@ -189,14 +202,16 @@ def test_save_holds_the_notes_lock(monkeypatch):
         def __exit__(self, *exc):
             return False
     monkeypatch.setattr(notes.locks, "held", Lock)
-    notes.save(SET)
+    notes.save("x", piece="judges")
     assert held == ["notes"]
 
 
 def test_the_text_is_one_argument_after_the_double_dash():
-    code, out = _run(["notes", "save", "--json", "--"])
+    code, out = _run(["notes", "save", "--json", "--piece", "claude", "--"])
     assert code == 2 and out.code == "usage"
-    code, out = _run(["notes", "save", "--json", "--", "## Claude\na", "extra"])
+    code, out = _run(["notes", "save", "--json", "--piece", "claude", "--", "a", "extra"])
     assert code == 2 and out.code == "usage"
-    code, out = _run(["notes", "save", "--json", "--", "## Claude\n--json -h\n"])
-    assert code == 0 and notes.PATH.read_text() == "## Claude\n--json -h\n"  # text, never flags
+    code, out = _run(["notes", "save", "--json", "--", "no piece"])
+    assert code == 2 and out.code == "usage"  # lift brief 1: a save names its piece
+    code, out = _run(["notes", "save", "--json", "--piece", "claude", "--", "--json -h\n"])
+    assert code == 0 and (notes.PIECES_DIR / "claude.md").read_text() == "--json -h\n"  # text, never flags

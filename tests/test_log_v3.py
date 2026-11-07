@@ -32,13 +32,14 @@ def _columns(conn, table):
 
 def test_a_new_log_is_version_5_with_calls_check_note_files_and_the_relay_columns(tmp_path):
     c = log.init_db(tmp_path / "router.db")
-    assert c.execute("PRAGMA user_version").fetchone()[0] == log.VERSION == 21
+    assert c.execute("PRAGMA user_version").fetchone()[0] == log.VERSION == 24
     assert _columns(c, "tasks") == list(log.V2_COLUMNS) + ["check_note", "files", "mode", "preset", "failed_stage",
                                                          "parent", "split_plan", "slots", "web", "project", "handoff", "chat", "memory", "reason_code",
                                                          "pid", "run_started_at", "answered_by", "project_files",
-                                                         "from_task", "idea", "plan", "plan_step", "models", "auto"]  # brief 33
+                                                         "from_task", "idea", "plan", "plan_step", "models", "auto", "connectors", "playbooks", "instructions", "subagents"]  # brief 33; lift brief 3
     assert _columns(c, "calls") == CALL_COLUMNS + ["stage", "role", "reason_code", "resume_of", "search", "fallback_of",
-                                                   "context", "memory", "served", "round_file", "tests", "model", "effort", "time_limit"]
+                                                   "context", "memory", "served", "round_file", "tests", "model", "effort", "time_limit",
+                                                   "abilities", "commands", "page_reads"]  # lift brief 1
     c.close()
 
 
@@ -86,7 +87,7 @@ def test_a_claude_call_is_written_finished_in_one_go(conn):
 
 def test_call_kind_status_and_verdict_are_checked_in_code(conn):
     add_row(conn, "sr-1")
-    assert log.CALL_KINDS == ("do", "check", "fix", "recheck", "stage", "reask", "questions")  # brief 33.4 (decision 3)
+    assert log.CALL_KINDS == ("do", "check", "fix", "recheck", "stage", "reask", "questions", "tools")  # brief 33.4; the connector brief (decision 3)
     assert log.CALL_STATUSES == ("sent", "done", "failed", "timed_out")
     assert log.VERDICTS == ("PASS", "FIX", "BLOCKED", "unreadable")  # brief 29.1 (decision 17)
     with pytest.raises(ValueError):

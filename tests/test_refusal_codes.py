@@ -131,7 +131,6 @@ def test_a_bad_file_and_a_file_for_grok(conn, tmp_path):
     ("versus", {"slots": [("zz", "claude")]}, "slot_refused"),
     ("versus", {"task": "@claude write"}, "override_refused"),
     ("versus", {"task": "   "}, "bad_task"),
-    ("versus", {"project": "demo", "slots": [("b", "cursor")]}, "tag_refused"),  # brief 29.1: versus takes a project
     ("vote", {"task": "x" * 4000}, "too_long"),
 ])
 def test_relay_refusals(conn, registry, preset, kwargs, want):
@@ -139,11 +138,13 @@ def test_relay_refusals(conn, registry, preset, kwargs, want):
     _assert_refused(conn, code, r, want)
 
 
-def test_a_cursor_slot_with_a_project_is_a_tag_refusal(conn, registry):
+def test_a_cursor_slot_with_a_project_is_no_longer_a_tag_refusal(conn, registry):
+    # lift brief 2, row 8 (K4): Cursor fills any slot, on a project too (before: tag_refused, and slot_refused for a slot
+    # outside versus a/b and redteam's attacks); here it stops only at its own readiness (no check given)
     code, r = _relay(conn, "versus", slots=[("b", "cursor")], project="demo")
-    _assert_refused(conn, code, r, "tag_refused")
-    code, r = _relay(conn, "research-build", slots=[("build", "cursor")])  # a slot Cursor may not fill
-    _assert_refused(conn, code, r, "slot_refused")
+    assert r.code != "tag_refused"
+    code, r = _relay(conn, "research-build", slots=[("build", "cursor")])
+    assert r.code != "slot_refused"
 
 
 # ---------- split ----------

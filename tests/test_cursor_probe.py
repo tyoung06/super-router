@@ -290,6 +290,11 @@ def test_main_hands_sr_probe_the_cursor_check_with_the_state_file_and_the_pinned
     monkeypatch.setattr(web_files_probe, "probe", lambda **kw: web_files_probe.Result([web_files_probe.Check("x", True)], "2.1.303", 1.0))
     from router import files_probe  # brief 28 (decision 6): sr probe runs Claude's file check too, faked to pass here
     monkeypatch.setattr(files_probe, "probe", lambda **kw: files_probe.Result([files_probe.Check("x", True)], "2.1.303", 1.0))
+    # Lift brief 1 (rows 4 and 6): and Claude's commands and page-read checks, faked to pass here too
+    from router import commands_probe, pages_probe, subagents_probe
+    for _mod in (commands_probe, pages_probe, subagents_probe):  # lift brief 3, row 3: sr probe runs it too
+        monkeypatch.setattr(_mod, "probe", lambda **kw: files_probe.Result([files_probe.Check("claude ran to the end", True)],
+                                                                          "2.1.303", 1.0))
     seen = {}
 
     def fake_command_check(state_path, **kw):

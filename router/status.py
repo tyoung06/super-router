@@ -9,8 +9,9 @@ import re
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from router import (auto, availability, claude_worker, cursor_worker, filemode, files_probe, gitops, ideas, jev, jsonview, log,
-                    memory, models, notes, plan, presets, probes, projects, projrun, projsecrets, projtest, routing, runs, safety,
+from router import (auto, availability, claude_worker, copies, cursor_worker, filemode, files_probe, gitops, ideas, jev, jsonview, log,
+                    memory, models, notes, plan, presets, probes, projects, projrun, projsecrets, projtest, playbooks, roles, routing, runs,
+                    safety,
                     search, settings, teams, testrun, spec)
 
 AGENTS = ("claude", "chatgpt", "grok", "cursor")  # rules: Claude, ChatGPT, Grok Bot and Cursor; Muse is deferred
@@ -29,16 +30,15 @@ def preset_view(preset, live, fill=None):
     `ready`, the refusal's words in `why`, and how its slots are filled."""
     agents = list(dict.fromkeys([s.agent for s in preset.stages] + ([preset.checker] if preset.checker else [])))
     slots = [{"name": s.name, "default": s.default,
-              "allowed": [a for a in live if presets.slot_allowed(a, preset.name, s.name)],
-              # brief 32 (decision 13): the agents a --project task refuses in this slot, so the page offers the others
-              "project_refuses": presets.project_refuses_in(preset.name, s.name)} for s in preset.slots]
+              "allowed": list(live),  # lift brief 2, row 8 (K4): any live agent in any slot
+              "project_refuses": []} for s in preset.slots]  # and none refused on a project (the list stays, empty)
     filled, fills, why = fill(preset) if fill is not None else (preset, [], None)
     return {"name": preset.name, "description": preset.description, "chain": chain(preset), "agents": agents,
             "slots": slots,
             # brief 23 (decision 14): whether intake takes --project on it, and which slot agents a project task refuses
-            "project": presets.takes_project(preset), "project_refuses": list(presets.PROJECT_REFUSES),
-            # brief 29.1 (decision 27): versus in file mode takes Claude and ChatGPT only, so Grok too is refused there
-            "file_mode_refuses": ["grok"] if preset.has_reviews else [],
+            "project": presets.takes_project(preset), "project_refuses": [],
+            # lift brief 2, row 5: Grok is refused in a builder slot of a file-mode project (it can't hold a file view)
+            "file_mode_refuses": ["grok"] if any(st.role in ("build", "revise", "execute") for st in preset.stages) else [],
             "ready": filled is not None, "why": why, "filled": fills}
 
 
@@ -67,6 +67,27 @@ def commands_view(parser):
                 arguments.append({"name": action.dest, "kind": "positional", "nargs": action.nargs, "help": action.help})
         found.append({"name": name, "help": helps.get(name), "arguments": arguments})
     return found
+
+
+def subagents_view(state_path, versions):
+    """Lift brief 3, row 5: status's `subagents {setting, max, ready, why}`. `ready` when Claude's sub-agent check passed
+    on the installed Claude Code at this copies root; `why` names a bad setting first, then the check's why."""
+    from router import roles, settings  # kept local, as status's other readers
+    on, problem = settings.subagents()
+    most, bad = settings.subagents_max()
+    ok, why = roles.proven("claude", "subagents", _probe_data(state_path) if state_path is not None else {},
+                           versions or {})
+    return {"setting": "on" if on else "off", "max": most, "ready": bool(ok), "why": problem or bad or why}
+
+
+def _probe_data(state_path):
+    """probe_state.json's contents (an empty dict when it can't be read): lift brief 1, row 3's abilities read it."""
+    import json
+    try:
+        data = json.loads(Path(state_path).read_text())
+    except (OSError, ValueError, TypeError):
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
 def _probe(name, state_path, current):
@@ -168,6 +189,8 @@ def agents_view(conn, roster, env, online, versions, state_path, now, avail=None
             "served_model": served_model(conn, name),
             "version": version,
             "probe": _probe(name, state_path, version),
+            # lift brief 1, row 3 (2.60, Roles and abilities): each builder ability and whether its proof holds
+            "abilities": roles.agent_view(name, _probe_data(state_path), versions) if name != "grok" else None,
             "calls_this_week": week.get(name, 0),
             **(avail.get(name) or availability.Availability(False, f"{availability.name_of(name)} isn't in "
                                                                     "config/agents.json", "not_live")).as_dict(),
@@ -232,7 +255,8 @@ def projects_view(conn, state_path=None, claude_version=None, run_folder=None, c
         auto_entry = (auto.project_entry(conn, name, claude_ok=True if claude_ok is None else bool(claude_ok),
                                          files_ready=lambda f=files: (f.get("files_mode") == "on", f.get("why")))
                       if conn is not None else None)
-        found.append({"name": name, "path": str(registry[name]), "handoff_lines": lines,
+        # connector brief row 1 (note 16): the page shows `~`; the server's files rule reads `sr project list`'s real path
+        found.append({"name": name, "path": projects.tilde(registry[name]), "handoff_lines": lines,
                       "open_task": {"task_id": row["task_id"], "n": row["n"], "status": row["status"]} if row else None,
                       "tests": projects.tests_of(name),  # brief 28 (decision 17): the words, or null
                       "last_test": projtest.last_view(name, run_folder),  # brief 31 (decision 11)
@@ -245,6 +269,28 @@ def projects_view(conn, state_path=None, claude_version=None, run_folder=None, c
                       "spec": spec.summary(registry[name]),  # brief 33.2 (decision 19): present, hash, the labels
                       **files})
     return found
+
+
+def command_domains_view():
+    """Lift brief 1, row 11: the sites builders' commands may reach, and each change with its time (newest last)."""
+    from router import sandbox_settings  # it reads settings; kept local
+    return {"list": sandbox_settings.domains(), "changes": settings.read().get(sandbox_settings.CHANGES_KEY) or []}
+
+
+def connectors_view(*, env_path=None, run_folder=None, recheck=True):
+    """The connector brief (row 7): {list, problem}. Each connector's name, state, why, has_key (never the key), its last
+    check and time, its drift and its tools (kind, the server's read-only mark, drifted); a check older than
+    `connector_check_minutes` is made again (the handshake and the tool list, no model call). No file: an empty list and
+    no server asked; a file that isn't a JSON object: an empty list and the problem."""
+    from router import connectors  # it reads mcp_client; kept local
+    if not connectors.PATH.exists():
+        return {"list": [], "problem": None}
+    try:
+        found = connectors.listing(env_path=env_path, run_folder=run_folder, recheck=recheck and env_path is not None)
+    except connectors.Refused as e:
+        return {"list": [], "problem": e.why}
+    return {"list": [{k: v[k] for k in ("name", "state", "why", "has_key", "key_name", "checked_at", "drift", "tools")}
+                     for v in found], "problem": None}
 
 
 def git_view():
@@ -330,7 +376,7 @@ def auto_entry(claude):
 
 def build(conn, *, roster, loaded, env, parser, online, versions, state_path, memory_client, drop_folder, rules_path,
           now=None, log_version=None, memory_starting=False, send_paths=None, contracts=None, roles=None, verdicts=(),
-          memory_installed=False, run_folder=None):
+          memory_installed=False, run_folder=None, env_path=None):
     """The `sr status --json` document. `conn` is the log read-only, or None when there is none yet (or it is not this
     router's version). `log_version` is the log file's own version (the code's when there is no file yet), so a page sees
     a log that wants `sr migrate`."""
@@ -378,6 +424,15 @@ def build(conn, *, roster, loaded, env, parser, online, versions, state_path, me
         "projects": projects_view(conn, state_path, (versions or {}).get("claude"), run_folder,
                                   claude_ok=table("claude").available if roster is not None else None),
         "git": git_view(),  # brief 28 (decision 19)
+        # the connector brief (row 7): each connector's state and tools (never a key), and why the file can't be read
+        "connectors": connectors_view(env_path=env_path, run_folder=run_folder),
+        # lift brief 1, row 10: each playbook (name, command, characters, hash, when added, files left out) and the
+        # projects' defaults, for Settings → Playbooks and the composer's /name pills; never a playbook's text
+        "playbooks": {"list": playbooks.listing(), "projects": playbooks.projects()},
+        "command_domains": command_domains_view(),  # lift brief 1, row 11: Settings → Commands' list and change log
+        "codex_features": codex_features(),  # lift brief 2, row 7 (C3): a feature a Codex update added, turned off
+        "copies": copies.status_view(),  # lift brief 3, row 1: the copies root, outside home, and why it can't be used
+        "subagents": subagents_view(state_path, versions),  # lift brief 3, row 5: the switch, the max, the check
         "test_sandbox": test_sandbox_view(),  # brief 28 (decision 5): status says why tests are off
         # brief 30 (decision 9): the router notes' state (with why and line), each section's characters, the total, the
         # cap, Grok's share and limit, and the hash; never their text
@@ -424,3 +479,12 @@ def lines(doc):
                + (f" ({m['problem']})" if m.get("problem") else ""))
     out.append(f"Rules {doc['version'] or '?'}, log version {doc['log_version']}")
     return out
+
+
+def codex_features():
+    """Lift brief 2, row 7 (C3): the features Codex shows as on that the router neither keeps nor knows (turned off on
+    every ChatGPT call in a copy until named), from `codex features list` (a local read, never a model call)."""
+    found = safety.codex_features_on()
+    if found is None:
+        return {"unknown": [], "read": False}
+    return {"unknown": safety.codex_unknown_features(found), "read": True}

@@ -212,7 +212,7 @@ test("N5: Settings is a page in the main column, with five tabs; the rail opens 
   rail(page).find((b) => b.textContent === "Settings").click();
   assert.equal(page.state.view, "settings");
   assert.equal(page.el("sheet").hidden, true, "no sheet");
-  assert.deepEqual(tabs(page).map((b) => b.textContent), ["Setup", "History", "Router notes", "Models", "Memory"]);
+  assert.deepEqual(tabs(page).map((b) => b.textContent), ["Setup", "History", "Router notes", "Connectors", "Commands", "Playbooks", "Sub-agents", "Models", "Memory"]);  // lift brief 3
   assert.equal(tab(page, "Setup").getAttribute("aria-selected"), "true");
   assert.ok(rail(page).find((b) => b.textContent === "Settings").classList.contains("lit"));
   assert.equal(stream(page).querySelector(".stream-title").textContent, "Settings");

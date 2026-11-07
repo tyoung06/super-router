@@ -47,8 +47,13 @@ LABEL_TESTS = ("tests/test_labeltest_claude.py", "tests/test_labeltest_jev.py", 
 # The memory brief (F9): the answer key's replay and its tests need memtest/, so they stay private with it, as labeltest/'s do.
 MEMTEST_TESTS = ("tests/test_memtest_key.py", "tests/test_memtest_replay.py", "tests/test_memtest_jev.py")
 NEVER_FILES = frozenset({"NOTES.md", "SUPER-ROUTER-HANDOFF.md", "SUPER-ROUTER.md", "CLAUDE.md", "AGENTS.md", *LABEL_TESTS,
-                         *MEMTEST_TESTS})
-NEVER_DIRS = ("labeltest/", "memtest/", ".claude/", "publish/")  # publish/: the workflow's source, placed in the copy, never copied
+                         *MEMTEST_TESTS, "tests/test_connkeys.py",  # the connector keys' tests, private as connkeys/
+                         "tests/test_liftkeys.py",  # lift brief 1: the probes' own tests, private as liftkeys/
+                         "tests/test_lift2keys.py",  # lift brief 2: the same, private as lift2keys/
+                         "tests/test_lift3keys.py",  # lift brief 3: the same, private as lift3keys/
+                         "tests/test_c3keys.py",  # Cleanup 3: the same, private as c3keys/
+                         "config/connectors.local.json"})  # the connector brief: this Mac's connectors, gitignored too
+NEVER_DIRS = ("labeltest/", "memtest/", "connkeys/", "liftkeys/", "lift2keys/", "lift3keys/", "c3keys/", ".claude/", "publish/")  # connkeys/: the connector keys' code  # publish/: the workflow's source, placed in the copy, never copied
 # Made at each publish, in the copy only: published path -> its source at HEAD.
 MADE = {"docs/RULES.md": "SUPER-ROUTER.md", ".github/workflows/ci.yml": "publish/ci.yml"}
 

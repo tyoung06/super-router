@@ -35,6 +35,9 @@ config/settings.local.json
 # Build brief 30 (decision 1): the router notes, this Mac's own, sent with every agent call; config/router-notes.default.md
 # (the six empty headings) is the tracked default the router reads while this file is missing
 config/router-notes.md
+# Lift brief 1, row 8: the router notes as pieces (this Mac's own), and row 10's playbook snapshots
+config/router-notes/
+config/playbooks/
 
 # Build brief 21, C1 (rules v2.30, Round outputs): every call's output as its own file, beside the log; never committed
 tasks/
@@ -51,3 +54,6 @@ run/
 # Build brief 33.3 (rules 2.48, Models): the owner's own model defaults (per skill, per stage) and the Fable switch, written by
 # `sr models` alone; config/models.json (tracked) holds the public defaults and the allowlists
 config/models.local.json
+
+# The connector brief (rules 2.57, Connectors): this Mac's connectors, written by `sr connectors` alone; never published
+config/connectors.local.json

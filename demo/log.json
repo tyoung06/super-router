@@ -75,8 +75,8 @@
    "no_split": null,
    "piece_of": null,
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-113300-0050/router-notes.md"
    },
    "spec": null,
@@ -98,7 +98,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112700-004f",
@@ -174,8 +177,8 @@
    "no_split": null,
    "piece_of": null,
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-112700-004f/router-notes.md"
    },
    "spec": null,
@@ -197,7 +200,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112745-004e",
@@ -253,7 +259,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -351,7 +357,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112742-004d",
@@ -407,7 +416,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -499,7 +508,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112739-004c",
@@ -552,7 +564,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -686,7 +698,10 @@
     "tests": "Tests: `python3 -m unittest` · 3 runs across 2 steps, all passing at the end (step 2 fixed once)",
     "spec_hash": null,
     "ways": null
-   }
+   },
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112736-004b",
@@ -773,7 +788,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -936,7 +951,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112730-004a",
@@ -1023,7 +1041,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -1115,7 +1133,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112727-0049",
@@ -1202,7 +1223,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -1293,7 +1314,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112724-0048",
@@ -1346,7 +1370,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is returned; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is returned; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -1482,7 +1506,10 @@
     "tests": "No tests ran: no test command",
     "spec_hash": null,
     "ways": null
-   }
+   },
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112721-0047",
@@ -1538,7 +1565,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -1658,7 +1685,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112718-0046",
@@ -1745,7 +1775,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -1932,7 +1962,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112715-0045",
@@ -2096,7 +2129,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112712-0044",
@@ -2152,7 +2188,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -2250,7 +2286,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112709-0043",
@@ -2306,7 +2345,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -2398,7 +2437,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112706-0042",
@@ -2606,7 +2648,10 @@
     "tests": "No tests ran: no test command",
     "spec_hash": null,
     "ways": null
-   }
+   },
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112700-0041",
@@ -2693,7 +2738,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -2900,7 +2945,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112654-0040",
@@ -2987,7 +3035,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -3183,7 +3231,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112651-003f",
@@ -3239,7 +3290,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -3359,7 +3410,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112648-003e",
@@ -3446,7 +3500,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -3625,7 +3679,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112642-003d",
@@ -3681,7 +3738,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -3811,7 +3868,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112639-003c",
@@ -3867,7 +3927,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -3997,7 +4057,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112636-003b",
@@ -4084,7 +4147,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -4257,7 +4320,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112630-003a",
@@ -4423,7 +4489,10 @@
    },
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112624-0039",
@@ -4510,7 +4579,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -4681,7 +4750,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112618-0038",
@@ -4737,7 +4809,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -4848,7 +4920,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112615-0037",
@@ -4904,7 +4979,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -5006,7 +5081,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112612-0036",
@@ -5093,7 +5171,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -5335,7 +5413,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112624-0035",
@@ -5391,7 +5472,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -5408,8 +5489,8 @@
    "no_split": null,
    "piece_of": null,
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-112624-0035/router-notes.md"
    },
    "spec": null,
@@ -5451,7 +5532,10 @@
      "model": "claude-fable-5-1"
     }
    },
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112612-0034",
@@ -5507,7 +5591,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -5524,8 +5608,8 @@
    "no_split": null,
    "piece_of": null,
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-112612-0034/router-notes.md"
    },
    "spec": null,
@@ -5567,7 +5651,10 @@
      "model": "claude-haiku-5-5"
     }
    },
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112600-0033",
@@ -5649,7 +5736,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -5673,8 +5760,8 @@
    "no_split": null,
    "piece_of": null,
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-112600-0033/router-notes.md"
    },
    "spec": null,
@@ -5711,7 +5798,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112552-0032",
@@ -5791,7 +5881,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is returned; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is returned; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -5894,8 +5984,8 @@
    "no_split": null,
    "piece_of": null,
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-112552-0032/router-notes.md"
    },
    "spec": null,
@@ -5917,7 +6007,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112551-0031",
@@ -5973,7 +6066,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -5990,8 +6083,8 @@
    "no_split": null,
    "piece_of": null,
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-112551-0031/router-notes.md"
    },
    "spec": null,
@@ -6056,7 +6149,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112550-0030",
@@ -6129,8 +6225,8 @@
    "no_split": null,
    "piece_of": null,
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-112550-0030/router-notes.md"
    },
    "spec": null,
@@ -6152,7 +6248,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112549-002f",
@@ -6208,7 +6307,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -6234,8 +6333,8 @@
    "no_split": null,
    "piece_of": null,
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-112549-002f/router-notes.md"
    },
    "spec": null,
@@ -6272,7 +6371,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112548-002e",
@@ -6361,8 +6463,8 @@
    "no_split": "Each part needs the one before it: the docstring and the example are written from the exact function.",
    "piece_of": null,
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-112548-002e/router-notes.md"
    },
    "spec": null,
@@ -6384,7 +6486,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112545-002d",
@@ -6440,7 +6545,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -6490,8 +6595,8 @@
     "team": "route"
    },
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-112530-002b/router-notes.md"
    },
    "spec": null,
@@ -6513,7 +6618,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112545-002c",
@@ -6569,7 +6677,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -6613,8 +6721,8 @@
     "team": "route"
    },
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-112530-002b/router-notes.md"
    },
    "spec": null,
@@ -6636,7 +6744,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112530-002b",
@@ -6708,7 +6819,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -6769,8 +6880,8 @@
    "no_split": null,
    "piece_of": null,
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-112530-002b/router-notes.md"
    },
    "spec": null,
@@ -6792,7 +6903,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112524-002a",
@@ -6872,7 +6986,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is returned; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is returned; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -6894,8 +7008,8 @@
     "team": "versus"
    },
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-112512-0028/router-notes.md"
    },
    "spec": null,
@@ -6917,7 +7031,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112524-0029",
@@ -6973,7 +7090,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -6995,8 +7112,8 @@
     "team": "route"
    },
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-112512-0028/router-notes.md"
    },
    "spec": null,
@@ -7018,7 +7135,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112512-0028",
@@ -7090,7 +7210,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is returned; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is returned; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -7107,8 +7227,8 @@
    "no_split": null,
    "piece_of": null,
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-112512-0028/router-notes.md"
    },
    "spec": null,
@@ -7130,7 +7250,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112506-0024",
@@ -7202,7 +7325,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is returned; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is returned; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -7219,8 +7342,8 @@
    "no_split": null,
    "piece_of": null,
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-112506-0024/router-notes.md"
    },
    "spec": null,
@@ -7242,7 +7365,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112500-0023",
@@ -7298,7 +7424,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -7353,8 +7479,8 @@
    "no_split": null,
    "piece_of": null,
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-112500-0023/router-notes.md"
    },
    "spec": null,
@@ -7376,7 +7502,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112436-0022",
@@ -7432,7 +7561,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -7486,8 +7615,8 @@
    "no_split": null,
    "piece_of": null,
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-112436-0022/router-notes.md"
    },
    "spec": null,
@@ -7509,7 +7638,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112412-0021",
@@ -7565,7 +7697,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -7620,8 +7752,8 @@
    "no_split": null,
    "piece_of": null,
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-112412-0021/router-notes.md"
    },
    "spec": null,
@@ -7686,7 +7818,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112400-0020",
@@ -7742,7 +7877,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is returned; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is returned; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -7759,8 +7894,8 @@
    "no_split": null,
    "piece_of": null,
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-112400-0020/router-notes.md"
    },
    "spec": null,
@@ -7782,7 +7917,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112200-001f",
@@ -7838,7 +7976,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is returned; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is returned; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -7855,8 +7993,8 @@
    "no_split": null,
    "piece_of": null,
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-112200-001f/router-notes.md"
    },
    "spec": null,
@@ -7878,7 +8016,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112100-001e",
@@ -7934,7 +8075,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is returned; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is returned; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -7951,8 +8092,8 @@
    "no_split": null,
    "piece_of": null,
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-112100-001e/router-notes.md"
    },
    "spec": null,
@@ -7974,7 +8115,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-110400-001d",
@@ -8030,7 +8174,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -8062,8 +8206,8 @@
    "no_split": null,
    "piece_of": null,
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-110400-001d/router-notes.md"
    },
    "spec": null,
@@ -8100,7 +8244,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-110100-001c",
@@ -8156,7 +8303,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -8182,8 +8329,8 @@
    "no_split": null,
    "piece_of": null,
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-110100-001c/router-notes.md"
    },
    "spec": null,
@@ -8220,7 +8367,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-105800-001b",
@@ -8276,7 +8426,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -8297,8 +8447,8 @@
    "no_split": null,
    "piece_of": null,
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-105800-001b/router-notes.md"
    },
    "spec": null,
@@ -8335,7 +8485,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-105600-001a",
@@ -8391,7 +8544,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -8408,8 +8561,8 @@
    "no_split": null,
    "piece_of": null,
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-105600-001a/router-notes.md"
    },
    "spec": null,
@@ -8431,7 +8584,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-105100-0019",
@@ -8498,7 +8654,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -8515,8 +8671,8 @@
    "no_split": null,
    "piece_of": null,
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-105100-0019/router-notes.md"
    },
    "spec": null,
@@ -8553,7 +8709,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-104600-0018",
@@ -8620,7 +8779,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -8637,8 +8796,8 @@
    "no_split": null,
    "piece_of": null,
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-104600-0018/router-notes.md"
    },
    "spec": null,
@@ -8675,7 +8834,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-104100-0017",
@@ -8742,7 +8904,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -8759,8 +8921,8 @@
    "no_split": null,
    "piece_of": null,
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-104100-0017/router-notes.md"
    },
    "spec": null,
@@ -8797,7 +8959,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-103600-0016",
@@ -8853,7 +9018,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -8875,8 +9040,8 @@
    "no_split": null,
    "piece_of": null,
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-103600-0016/router-notes.md"
    },
    "spec": null,
@@ -8941,7 +9106,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-103100-0015",
@@ -8997,7 +9165,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -9014,8 +9182,8 @@
    "no_split": null,
    "piece_of": null,
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-103100-0015/router-notes.md"
    },
    "spec": null,
@@ -9037,7 +9205,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-102600-0014",
@@ -9093,7 +9264,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is cancelled; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is cancelled; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -9110,8 +9281,8 @@
    "no_split": null,
    "piece_of": null,
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-102600-0014/router-notes.md"
    },
    "spec": null,
@@ -9133,7 +9304,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-102100-0013",
@@ -9189,7 +9363,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is returned; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is returned; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -9206,8 +9380,8 @@
    "no_split": null,
    "piece_of": null,
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-102100-0013/router-notes.md"
    },
    "spec": null,
@@ -9229,7 +9403,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-101612-0012",
@@ -9285,7 +9462,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -9312,8 +9489,8 @@
     "team": "route"
    },
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-101600-0010/router-notes.md"
    },
    "spec": null,
@@ -9335,7 +9512,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-101612-0011",
@@ -9391,7 +9571,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -9413,8 +9593,8 @@
     "team": "route"
    },
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-101600-0010/router-notes.md"
    },
    "spec": null,
@@ -9436,7 +9616,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-101600-0010",
@@ -9508,7 +9691,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is returned; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is returned; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -9525,8 +9708,8 @@
    "no_split": null,
    "piece_of": null,
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-101600-0010/router-notes.md"
    },
    "spec": null,
@@ -9548,7 +9731,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-101100-000d",
@@ -9620,7 +9806,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is returned; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is returned; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -9637,8 +9823,8 @@
    "no_split": null,
    "piece_of": null,
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-101100-000d/router-notes.md"
    },
    "spec": null,
@@ -9660,7 +9846,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-095600-000c",
@@ -9752,7 +9941,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-095100-000b",
@@ -9825,8 +10017,8 @@
    "no_split": null,
    "piece_of": null,
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-095100-000b/router-notes.md"
    },
    "spec": null,
@@ -9848,7 +10040,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-094600-000a",
@@ -9924,7 +10119,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -9941,8 +10136,8 @@
    "no_split": null,
    "piece_of": null,
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-094600-000a/router-notes.md"
    },
    "spec": null,
@@ -9979,7 +10174,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-094100-0009",
@@ -10066,7 +10264,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -10083,8 +10281,8 @@
    "no_split": null,
    "piece_of": null,
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-094100-0009/router-notes.md"
    },
    "spec": null,
@@ -10121,7 +10319,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-093600-0008",
@@ -10197,7 +10398,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is returned; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is returned; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -10214,8 +10415,8 @@
    "no_split": null,
    "piece_of": null,
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-093600-0008/router-notes.md"
    },
    "spec": null,
@@ -10237,7 +10438,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-093100-0007",
@@ -10313,7 +10517,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -10330,8 +10534,8 @@
    "no_split": null,
    "piece_of": null,
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-093100-0007/router-notes.md"
    },
    "spec": null,
@@ -10368,7 +10572,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-092600-0006",
@@ -10448,7 +10655,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -10465,8 +10672,8 @@
    "no_split": null,
    "piece_of": null,
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-092600-0006/router-notes.md"
    },
    "spec": null,
@@ -10503,7 +10710,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-092100-0005",
@@ -10583,7 +10793,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is returned; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is returned; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -10600,8 +10810,8 @@
    "no_split": null,
    "piece_of": null,
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-092100-0005/router-notes.md"
    },
    "spec": null,
@@ -10623,7 +10833,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-091600-0004",
@@ -10679,7 +10892,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -10696,8 +10909,8 @@
    "no_split": null,
    "piece_of": null,
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-091600-0004/router-notes.md"
    },
    "spec": null,
@@ -10719,7 +10932,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-091100-0003",
@@ -10775,7 +10991,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -10797,8 +11013,8 @@
    "no_split": null,
    "piece_of": null,
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-091100-0003/router-notes.md"
    },
    "spec": null,
@@ -10820,7 +11036,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-090600-0002",
@@ -10876,7 +11095,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -10893,8 +11112,8 @@
    "no_split": null,
    "piece_of": null,
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-090600-0002/router-notes.md"
    },
    "spec": null,
@@ -10945,7 +11164,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-090100-0001",
@@ -11001,7 +11223,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -11018,8 +11240,8 @@
    "no_split": null,
    "piece_of": null,
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-090100-0001/router-notes.md"
    },
    "spec": null,
@@ -11041,7 +11263,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   }
  ],
  "next_before": null

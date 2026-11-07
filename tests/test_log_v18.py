@@ -36,8 +36,8 @@ def _columns(conn, table):
 
 def test_a_new_log_is_version_18_with_the_two_columns_last_and_the_ideas_table():
     c = log.init_db(":memory:")
-    assert c.execute("PRAGMA user_version").fetchone()[0] == log.VERSION == 21
-    assert _columns(c, "tasks")[-6:] == ["from_task", "idea", "plan", "plan_step", "models", "auto"]  # briefs 33.1 and 33.3 add after
+    assert c.execute("PRAGMA user_version").fetchone()[0] == log.VERSION == 24
+    assert _columns(c, "tasks")[-10:] == ["from_task", "idea", "plan", "plan_step", "models", "auto", "connectors", "playbooks", "instructions", "subagents"]  # briefs 33.1 and 33.3 add after
     assert _columns(c, "ideas") == ["id", "project", "text", "source_kind", "source_task", "created_at", "dismissed_at"]
     assert c.execute("SELECT COUNT(*) FROM ideas").fetchone()[0] == 0
 
@@ -53,7 +53,7 @@ def test_the_ideas_table_takes_only_its_two_source_kinds():
 def test_a_version_17_log_is_refused_until_migrated_and_names_what_is_added(tmp_path):
     db = tmp_path / "router.db"
     _v17_log(db)
-    with pytest.raises(log.VersionError, match=r"version 17 log.*sr migrate.*version 21 \(" + log.V18_ADDED + "; " + log.V19_ADDED + "; " + log.V20_ADDED + "; " + log.V21_ADDED + r"\)"):
+    with pytest.raises(log.VersionError, match=r"version 17 log.*sr migrate.*version 24 \(" + log.V18_ADDED + "; " + log.V19_ADDED + "; " + log.V20_ADDED + "; " + log.V21_ADDED + "; " + log.V22_ADDED + "; " + log.V23_ADDED + "; " + log.V24_ADDED + r"\)"):
         log.init_db(db)
 
 
@@ -61,12 +61,12 @@ def test_the_upgrade_backs_up_then_adds_the_columns_and_the_table_and_keeps_ever
     db, backups = tmp_path / "router.db", tmp_path / "backups"
     _v17_log(db)
     done = log.migrate(db, backups, now=WHEN)
-    assert done["added"] == log.UPGRADES[17]["added"] == log.V18_ADDED + "; " + log.V19_ADDED + "; " + log.V20_ADDED + "; " + log.V21_ADDED
+    assert done["added"] == log.UPGRADES[17]["added"] == log.V18_ADDED + "; " + log.V19_ADDED + "; " + log.V20_ADDED + "; " + log.V21_ADDED + "; " + log.V22_ADDED + "; " + log.V23_ADDED + "; " + log.V24_ADDED
     assert (done["from"], done["rows"], done["calls"], done["highest"]) == (17, 3, 3, 3)
     assert done["backup"].name == "router-v17-2026-10-29.db" and done["backup_check"]["content"] == "same"
     assert done["journal_mode"] == "wal"
     c = log.init_db(db)
-    assert c.execute("PRAGMA user_version").fetchone()[0] == 21
+    assert c.execute("PRAGMA user_version").fetchone()[0] == 24
     assert [tuple(r) for r in c.execute("SELECT from_task, idea FROM tasks")] == [(None, None)] * 3
     assert [r[0] for r in c.execute("SELECT chat FROM tasks")] == ["tray"] * 3
     assert c.execute("SELECT COUNT(*) FROM ideas").fetchone()[0] == 0
@@ -74,7 +74,7 @@ def test_the_upgrade_backs_up_then_adds_the_columns_and_the_table_and_keeps_ever
     assert backup.execute("PRAGMA user_version").fetchone()[0] == 17 and "from_task" not in _columns(backup, "tasks")
     assert backup.execute("SELECT COUNT(*) FROM sqlite_master WHERE name = 'ideas'").fetchone()[0] == 0
     backup.close()
-    with pytest.raises(log.MigrateRefused, match="already a version 21"):
+    with pytest.raises(log.MigrateRefused, match="already a version 24"):
         log.migrate(db, backups, now=WHEN)
 
 
@@ -83,7 +83,7 @@ def test_every_older_upgrade_lands_on_18_with_the_columns_and_the_table():
         plan = log.UPGRADES[from_version]
         assert "ADD COLUMN from_task TEXT" in plan["statements"] and "ADD COLUMN idea INTEGER" in plan["statements"]
         assert plan["statements"].count("CREATE TABLE ideas") == 1, from_version
-        assert plan["added"].endswith(log.V18_ADDED + "; " + log.V19_ADDED + "; " + log.V20_ADDED + "; " + log.V21_ADDED), from_version
+        assert plan["added"].endswith(log.V18_ADDED + "; " + log.V19_ADDED + "; " + log.V20_ADDED + "; " + log.V21_ADDED + "; " + log.V22_ADDED + "; " + log.V23_ADDED + "; " + log.V24_ADDED), from_version
 
 
 def test_sr_migrate_prints_the_backup_and_the_counts(tmp_path, capsys):
@@ -91,4 +91,4 @@ def test_sr_migrate_prints_the_backup_and_the_counts(tmp_path, capsys):
     _v17_log(db, tasks=2)
     assert cli.cmd_migrate(db_path=db, backups_dir=backups, now=WHEN) == 0
     out = capsys.readouterr().out
-    assert "version 17, 2 rows (highest #2)" in out and f"Upgraded in place: {log.V18_ADDED}; {log.V19_ADDED}; {log.V20_ADDED}; {log.V21_ADDED}, now version 21." in out
+    assert "version 17, 2 rows (highest #2)" in out and f"Upgraded in place: {log.V18_ADDED}; {log.V19_ADDED}; {log.V20_ADDED}; {log.V21_ADDED}; {log.V22_ADDED}; {log.V23_ADDED}; {log.V24_ADDED}, now version 24." in out

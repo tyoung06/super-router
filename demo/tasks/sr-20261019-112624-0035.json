@@ -53,7 +53,7 @@
   "substitute": null,
   "agent": null,
   "checker": null,
-  "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+  "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
  },
  "pid": null,
  "run_started_at": null,
@@ -70,8 +70,8 @@
  "no_split": null,
  "piece_of": null,
  "router_notes": {
-  "hash": "8b61a57199701a87",
-  "chars": 330,
+  "hash": "bd85c712a264ce2e",
+  "chars": 399,
   "file": "tasks/sr-20261019-112624-0035/router-notes.md"
  },
  "spec": null,
@@ -114,6 +114,9 @@
   }
  },
  "auto": null,
+ "connectors": null,
+ "instructions": null,
+ "playbooks": null,
  "calls": [
   {
    "call_id": "sr-20261019-112624-0035",
@@ -140,7 +143,7 @@
     "model": "claude-opus-5-5",
     "note": null,
     "source": "stream: init and modelUsage",
-    "time_limit": 1200
+    "time_limit": 3600
    },
    "reason_code": null,
    "resume_of": null,
@@ -179,7 +182,25 @@
    "prompt_file": "tasks/sr-20261019-112624-0035/01-do-claude-prompt.md",
    "model": "claude-fable-5-1",
    "effort": null,
-   "time_limit": 1200
+   "time_limit": 3600,
+   "abilities": {
+    "asked": [
+     "search"
+    ],
+    "off": {
+     "search": "Claude's search check hasn't passed on this Claude Code"
+    },
+    "on": [],
+    "role": "answer"
+   },
+   "less": "Ran without search: Claude's search check hasn't passed on this Claude Code",
+   "commands": null,
+   "page_reads": null,
+   "subagents": null,
+   "tokens": null,
+   "turns": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "call_id": "sr-20261019-112624-0035-c1",
@@ -230,13 +251,14 @@
    "tools": null,
    "said": "PASS",
    "router_notes": {
-    "chars": 603,
+    "chars": 829,
     "from": "sr-20261019-112624-0035",
     "judge": true,
     "planner": false,
     "sections": {
      "all_agents": 58,
-     "chatgpt": 49
+     "chatgpt": 49,
+     "judges": 57
     }
    },
    "spec": null,
@@ -245,7 +267,28 @@
    "prompt_file": "tasks/sr-20261019-112624-0035/02-check-chatgpt-prompt.md",
    "model": "gpt-6.1-sol",
    "effort": null,
-   "time_limit": 600
+   "time_limit": 600,
+   "abilities": {
+    "asked": [
+     "files_read",
+     "search"
+    ],
+    "off": {
+     "files_read": "not a project task"
+    },
+    "on": [
+     "search"
+    ],
+    "role": "judge"
+   },
+   "less": null,
+   "commands": null,
+   "page_reads": null,
+   "subagents": null,
+   "tokens": null,
+   "turns": null,
+   "instructions": null,
+   "playbooks": null
   }
  ],
  "handoff": null,

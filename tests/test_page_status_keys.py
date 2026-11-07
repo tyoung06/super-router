@@ -31,8 +31,9 @@ def test_each_preset_says_whether_it_takes_project_from_the_code_intake_uses(wor
     doc = _status(world)
     got = {p["name"]: p["project"] for p in doc["presets"]}
     assert got == {"research-build": True, "collab": True, "versus": True, "redteam": True, "vote": True}  # brief 29.1
-    assert all(p["project_refuses"] == ["cursor"] for p in doc["presets"])
-    assert {p["name"]: p["file_mode_refuses"] for p in doc["presets"]}["versus"] == ["grok"]  # decision 27
+    assert all(p["project_refuses"] == [] for p in doc["presets"])  # lift brief 2, row 8: no agent refused on a project
+    fmr = {p["name"]: p["file_mode_refuses"] for p in doc["presets"]}
+    assert fmr["versus"] == ["grok"] and fmr["research-build"] == ["grok"] and fmr["vote"] == []  # lift brief 2, row 5
     assert cli._project_presets(cli._presets_or_none(ROSTER)) == [name for name, takes in got.items() if takes]
 
 

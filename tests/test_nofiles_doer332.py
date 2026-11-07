@@ -84,7 +84,7 @@ def test_a_label_that_picks_claude_is_unchanged(project, conn, runner):
 def test_without_chatgpt_a_redirected_task_runs_unchecked_and_says_why(project, conn, runner):
     class NoChatGPT:  # a gate with ChatGPT signed out; Claude stays (it is required)
         def __call__(self, name, fresh=False):
-            down = name == "chatgpt"
+            down = name in ("chatgpt", "cursor")  # lift brief 2, row 8: Cursor would check last; it is out here too
             return availability.Availability(not down, "ChatGPT is signed out" if down else None,
                                              "signed_out" if down else None)
 

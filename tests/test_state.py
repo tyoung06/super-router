@@ -52,9 +52,11 @@ def _of(conn, tid, **kw):
 def test_the_vocabularies_are_the_owners():
     assert state.WAITING_ON == ("needs_label", "split_plan", "pick", "vote_pick", "grok", "piece", "probe", "memory",
                                 "land",  # brief 28 (decision 10)
-                                "answers")  # brief 33.4 (decision 5)
+                                "answers",  # brief 33.4 (decision 5)
+                                "connector_write")  # the connector brief (row 9): a click write waits on the owner
     assert state.OUTCOMES == ("passed", "fixed", "failed_check", "returned", "cancelled", "timed_out", "picked", "tie",
-                              "skipped", "stopped", "unchecked", "plan_limit", "process_ended", "blocked")  # 29.1
+                              "skipped", "stopped", "unchecked", "plan_limit", "process_ended", "stuck", "subagent_limit",
+                              "blocked")  # 29.1; lift 1: stuck; lift 3: subagent_limit
     assert state.RESERVED == ()  # brief 22 made process_ended (B2), probe (D1) and memory (D2) happen
     assert "check_failed" not in state.WAITING_ON + state.OUTCOMES  # The owner's Q4: a rescue is never a wait
 

@@ -308,10 +308,11 @@ def test_cancel_on_a_waiting_task_discards_it(project, conn, runner):
 
 
 def test_cancel_on_an_open_file_mode_task_removes_its_copy(project, conn, runner):
-    code, out, row = route(conn, worker=CopyWorker(BUILD), wait=False, jev={"status": "ok", "label": "web_research",
+    code, out, row = route(conn, worker=CopyWorker(BUILD), wait=False, jev={"status": "ok", "label": "x_social_pulse",
                                                                             "confidence": 0.95, "needs_split": 0.1,
                                                                             "tokens": 10})
-    # a web_research task goes to Grok here: it stays open (sent), handoff only
+    # an X research task goes to Grok: it stays open (sent), handoff only (lift brief 2: web_research's ChatGPT now
+    # gets a copy and answers at once, so it no longer stays open)
     lines = []
     cli.cmd_cancel(conn=conn, words=[str(row["n"])], out=lines.append)
     assert not copies.exists(row["task_id"])

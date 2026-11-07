@@ -70,7 +70,7 @@ def file_name(call, order, preset=None):
 
 # Brief 29.1 kept every check, re-check and fix-round prompt; brief 30 (Phase 0's call 3) keeps every call's prompt, so the
 # router notes a doer, a plan, a stage, a resume or a fallback was sent can be read where they went
-PROMPT_KINDS = ("do", "check", "recheck", "fix", "stage", "reask")
+PROMPT_KINDS = ("do", "check", "recheck", "fix", "stage", "reask", "tools")  # the connector brief: the plan call too
 
 
 def prompt_name(call, order, preset=None):
@@ -95,13 +95,35 @@ def keep_prompt(conn, task_id, call_id, kind, agent, prompt, secrets, *, role=No
     for d in (target.parent, target):
         d.mkdir(mode=0o700, exist_ok=True)
         os.chmod(d, 0o700)
-    temp = target / (name + ".tmp")
+    _write_kept(target / name, prompt, secrets)
+    _KEPT[(str(folder), task_id, call_id)] = target / name  # Cleanup 3, row 3: the one name, for the re-keep
+    return f"{FOLDER}/{task_id}/{name}"
+
+
+# Cleanup 3, row 3 (Q-A; the owner's change 1, 7 Nov): the path each call's prompt was first kept at, in this process, so the
+# prompt as sent (with the lines the sender adds) overwrites that very file; its name is never computed a second time
+_KEPT = {}
+
+
+def _write_kept(path, prompt, secrets):
+    temp = path.with_name(path.name + ".tmp")
     fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         os.fchmod(f.fileno(), 0o600)
         f.write(safety.redact(prompt, [s for s in secrets if s]))
-    os.replace(temp, target / name)
-    return f"{FOLDER}/{task_id}/{name}"
+    os.replace(temp, path)
+
+
+def rekeep_prompt(conn, task_id, call_id, prompt, secrets):
+    """The prompt as sent, written over the file `keep_prompt` wrote for this call (the same redaction, a temp file and
+    `os.replace`, owner-only). No path recorded (a log in memory, a kind that isn't kept): nothing is written. Returns
+    the path, or None."""
+    folder = log_folder(conn)
+    path = _KEPT.get((str(folder), task_id, call_id)) if folder is not None else None
+    if path is None:
+        return None
+    _write_kept(path, prompt, secrets)
+    return path
 
 
 def prompt_file(folder, call, order, preset=None):

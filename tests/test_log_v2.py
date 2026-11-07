@@ -34,7 +34,7 @@ def _columns(conn):
 
 def test_a_new_log_is_the_current_version_with_the_version_2_columns_first(tmp_path):
     c = log.init_db(tmp_path / "router.db")
-    assert c.execute("PRAGMA user_version").fetchone()[0] == log.VERSION == 21
+    assert c.execute("PRAGMA user_version").fetchone()[0] == log.VERSION == 24
     assert _columns(c)[: len(V2_COLUMNS)] == V2_COLUMNS == list(log.V2_COLUMNS)
     c.close()
 

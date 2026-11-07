@@ -119,15 +119,15 @@ def test_attack2_holds_neither_the_build_agent_nor_the_attack_agent(flags, words
     assert filled is None and words in refused
 
 
-def test_cursor_may_fill_attack_or_attack2_never_check_and_its_versus_slots_stay():
+def test_cursor_may_fill_any_redteam_slot_but_never_judges_its_own_work():
+    # lift brief 2, row 8 (K4): the fixed list is gone; redteam's own rules still hold
     rt = _loaded().presets["redteam"]
-    assert presets.slot_allowed("cursor", "redteam", "attack") and presets.slot_allowed("cursor", "redteam", "attack2")
-    assert not presets.slot_allowed("cursor", "redteam", "check") and not presets.slot_allowed("cursor", "redteam", "build")
-    assert presets.slot_allowed("cursor", "versus", "a") and not presets.slot_allowed("cursor", "research-build", "build")
     filled, refused = presets.slot_refusals(rt, [("attack", "cursor"), ("attack2", "grok")], ROSTER)
     assert refused == [] and presets.slot_map(filled)["attack"] == "cursor"
-    filled, refused = presets.slot_refusals(rt, [("check", "cursor")], ROSTER)
-    assert filled is None and any("redteam check" in r for r in refused)
+    filled, refused = presets.slot_refusals(rt, [("check", "cursor")], ROSTER)  # an attacker may be the checker
+    assert refused == [] and presets.slot_map(filled)["check"] == "cursor"
+    filled, refused = presets.slot_refusals(rt, [("build", "cursor")], ROSTER)  # but never attack its own build
+    assert filled is None and refused and not any("may fill" in r for r in refused)
 
 
 def test_attack2_is_a_slot_of_redteam_only():

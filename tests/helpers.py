@@ -80,10 +80,15 @@ def add_row(conn, task_id, task="t", agent="claude", reason="best", source="cli"
 # Build brief 33: the tasks table exactly as log version 17 made it (before tasks.from_task and tasks.idea; version 17
 # had no ideas table, and its calls table is today's).
 # Build brief 33.3: the tables exactly as log version 19 made them (before tasks.models and calls.model, effort, time_limit).
-V20_SCHEMA = log.SCHEMA.replace(",\n    auto            TEXT", "")  # brief 34: log 21 adds auto
+V23_SCHEMA = log.SCHEMA.replace(",\n    subagents       TEXT", "")  # lift brief 3: log 24 adds subagents
+V22_SCHEMA = V23_SCHEMA.replace(",\n    playbooks       TEXT,\n    instructions    TEXT", "")  # lift brief 1: log 23
+V21_SCHEMA = V22_SCHEMA.replace(",\n    connectors      TEXT", "")  # the connector brief: log 22 adds connectors
+V20_SCHEMA = V21_SCHEMA.replace(",\n    auto            TEXT", "")  # brief 34: log 21 adds auto
 assert "auto" not in V20_SCHEMA and "models" in V20_SCHEMA
 V19_SCHEMA = V20_SCHEMA.replace(",\n    models          TEXT", "")
-V19_CALLS_SCHEMA = log.CALLS_SCHEMA.replace(",\n    model       TEXT,\n    effort      TEXT,\n    time_limit  INTEGER", "")
+V22_CALLS_SCHEMA = log.CALLS_SCHEMA.replace(",\n    abilities   TEXT,\n    commands    TEXT,\n    page_reads  TEXT", "")
+assert "abilities" not in V22_CALLS_SCHEMA and "time_limit" in V22_CALLS_SCHEMA  # lift brief 1: log 23 adds three call columns
+V19_CALLS_SCHEMA = V22_CALLS_SCHEMA.replace(",\n    model       TEXT,\n    effort      TEXT,\n    time_limit  INTEGER", "")
 assert "models" not in V19_SCHEMA and "plan_step" in V19_SCHEMA and "time_limit" not in V19_CALLS_SCHEMA and "tests" in V19_CALLS_SCHEMA
 # Build brief 33.1: the tasks table exactly as log version 18 made it (before tasks.plan and plan_step).
 V18_SCHEMA = V19_SCHEMA.replace(",\n    plan            TEXT,\n    plan_step       TEXT", "")
@@ -238,6 +243,7 @@ def grok_era_roster():
     shipped = shipped_roster()
     agents = {name: dict(agent) for name, agent in shipped.agents.items()}
     agents["chatgpt"]["live"] = False
+    agents["cursor"]["live"] = False  # lift brief 2, row 8: Cursor checks last now; build brief 2's world had no Cursor
     table = json.loads(json.dumps(shipped.table))
     table["skills"]["web_research"]["interim"] = "grok"
     return Roster(agents=agents, not_routed=shipped.not_routed, table=table)
@@ -417,7 +423,7 @@ def as_recheck(prompt, reply):
 def today():
     """The local date a row made now carries: what a check's `The task was sent on` line (Proof 2's round 2) reads."""
     from router import log, memory
-    return memory.local_date(log._iso())
+    return memory.sent_on(log._iso())  # lift brief 1, rider 30: the date and the Mac's zone
 
 
 def less_next(prompt):

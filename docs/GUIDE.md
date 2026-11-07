@@ -13,6 +13,9 @@ How to use the router once it's set up. To install it and connect the agents, se
 - [Test, Run and Secrets](#test-run-and-secrets)
 - [The plan](#the-plan)
 - [Auto](#auto)
+- [Connectors](#connectors)
+- [What builders can do](#what-builders-can-do)
+- [Playbooks](#playbooks)
 - [Next steps](#next-steps)
 
 ## The page
@@ -27,7 +30,7 @@ How to use the router once it's set up. To install it and connect the agents, se
 
 **Older tasks.** A chat or a project shows its newest 50 tasks, with **Show older** at the top; a chat's head counts all of them. A link or a Needs you row jumps to its card and reads what it needs to find it. A new chat can be named before its first send, in its head; left blank, it keeps its timestamp.
 
-**A card.** Each task is a card: what you asked, a row of step pills ending in the outcome and the time, then the result. A pill says what a step did: done, running, found issues, failed, stopped, skipped, not started or blocked. **Details** holds who did what, the rounds, what the agents were given and the original answer. **⋯** holds Run again as…, Pin to notes, Save to project and Forget.
+**A card.** Each task is a card: what you asked, a row of step pills ending in the outcome and the time, then the result. A pill says what a step did: done, running, found issues, failed, stopped, skipped, not started or blocked. **Details** holds who did what, the rounds, what the agents were given and the original answer. **⋯** holds Run again as…, Pin to notes, Save to project and Forget. A made image (Make media) shows full width inside its card's result, several in a grid, each with Download and Copy image; click one to open it beside.
 
 **The box.** Type a task and press Enter. **+** holds Attach files, Skill, Web search, Quick task and Project. The team menu (⌥1 to ⌥8) picks Route or a team, with **Models…** at its end, and a team's agents show under the box so you can swap one for this task. `?` lists the shortcuts.
 
@@ -47,7 +50,7 @@ Route is the default: Jev labels the task, and the skill table picks who does it
 | `split` | Claude breaks a task into 2 to 4 pieces, each with its own team; you approve; Claude joins the results | Claude joins, ChatGPT checks |
 | `plan` | On a project: turns a goal into up to 12 steps, attacked and checked before you approve them | Claude plans, ChatGPT and Cursor attack, ChatGPT checks |
 
-**Swap an agent for one task.** A team's slots show under the box, each a menu of the agents it allows. In Terminal: `sr relay versus "…" --b cursor`. No agent ever checks or attacks its own work, so a swap that would break that is refused.
+**Swap an agent for one task.** A team's slots show under the box, each a menu of every agent that's up, Cursor included. In Terminal: `sr relay versus "…" --b cursor`. No agent ever checks or attacks its own work, so a swap that would break that is refused; on a project, Grok can't take a slot that builds (its prompt can't hold the project's files).
 
 **When a team's agent is missing.** The router fills the slot with another agent when the rules still hold, and the card says so. If no agent can take it, the team refuses before anything runs and names the slot. [SETUP.md](SETUP.md) says what each missing piece costs you.
 
@@ -63,10 +66,10 @@ Route is the default: Jev labels the task, and the skill table picks who does it
 
 ## When a task stops
 
-**Most stops take care of themselves.** A call that fails, hits a plan limit or gets no answer in time goes to the next agent at once, once per task, and the card says who took over and why. Never handed over: image making, X research, `@agent` tasks, `versus`, `vote` and Cursor's calls.
+**Most stops take care of themselves.** A call that fails, hits a plan limit or gets no answer in time goes to the next agent at once, once per task, and the card says who took over and why. A Claude build on a project goes to ChatGPT only once ChatGPT's build check has passed, in the same copy put back to before Claude's call. Never handed over: image making, X research, `@agent` tasks, `versus`, `vote`, a plan's calls, a call that got stuck and Cursor's calls.
 
 **What stays with you.**
-- **Resume** (`sr resume 5`): continues a task whose process ended, with the same agent, or a plan-limit stop the takeover couldn't take, with the other of Claude and ChatGPT. Once per task.
+- **Resume** (`sr resume 5`): continues a task whose process ended, or whose call got stuck (no output for 10 minutes), with the same agent, or a plan-limit stop the takeover couldn't take, with the other of Claude and ChatGPT. Once per task. A stuck card says "Stuck: no output for 10 minutes" and its main button is Resume.
 - **Fallback** (`sr fallback 5`): after a task fails its check twice, its checker redoes it once and the original doer checks. A task that changes project files never falls back: discard it and run it again.
 - **Land anyway** and **Discard**: for a kept change whose check didn't pass (see [The check](#the-check)).
 - **Cancel** (`sr cancel 5`): stops a running task. A stopped page leaves its tasks running.
@@ -121,13 +124,13 @@ sr project add price-tracker ~/Code/price-tracker
 
 **Ready on the page.** The project shows under Projects in the sidebar. Pick it to open its view: what you send from there goes to that project.
 
-**Files: what changes and who changes it.** On a project whose folder has git (a repository with at least one commit, on a branch), a task you send with the project runs in *file mode*. At the start the router copies the files git tracks into a scratch folder of its own, outside the project (in `~/Library/Application Support/super-router/`). Only Claude's build calls work there, with file tools that read and write inside that copy and no tool that runs a command. The copy never holds `.git`, `.env` or any `.env.*`, `.claude/`, `.mcp.json`, `.cursor/`, `.codex/`, `HANDOFF.md` (it rides in the prompt) or a link. ChatGPT, Grok and Cursor never see the folder or the copy: a checker gets the change as a diff, with the tests' results. A task whose agent isn't Claude runs as before, and its card says it can't change project files. The folder itself is never touched until you land.
+**Files: what changes and who changes it.** On a project whose folder has git (a repository with at least one commit, on a branch), a task you send with the project runs in *file mode*. At the start the router copies the files git tracks into a scratch folder of its own, outside the project (in `~/Library/Application Support/super-router/`). Claude's build calls work there, with file tools that read and write inside that copy (and commands in a sandbox: see What builders can do), and so do ChatGPT's once its checks pass on your Codex. The copy never holds `.git`, `.env` or any `.env.*`, `.claude/`, `.mcp.json`, `.cursor/`, `.codex/`, `HANDOFF.md` (it rides in the prompt) or a link. A builder that can't work in its copy yet (ChatGPT before its check passes, and Cursor) gets the copy's files in its prompt and answers with whole files, which the router writes into the copy; the card says "Built in text". Grok never sees the folder or the copy. A checker gets the change as a diff, with the tests' results. The folder itself is never touched until you land.
 
-**Tests.** On the project's bar, "Tests: none · Set" opens a one-field sheet: type the command you'd run, for example `python3 -m unittest`, and Save. After each change Claude makes, the router runs it on a throwaway copy of the copy, in a macOS sandbox: no network, no keys, no reading anything else in your home folder, writes only in the throwaway, five minutes at most. A command starting `.venv/` uses the project's own environment, read only. The checker sees the results, and a failing test fails the check unless the result explains it. In Terminal: `sr project tests price-tracker -- 'python3 -m unittest'`, and `--clear` to remove it.
+**Tests.** On the project's bar, "Tests: none · Set" opens a one-field sheet: type the command you'd run, for example `python3 -m unittest`, and Save. After each change Claude makes, the router runs it on a throwaway copy of the copy, in a macOS sandbox: no network, no keys, no reading anything else in your home folder, writes only in the throwaway, ten minutes at most. A command starting `.venv/` uses the environment the copy holds when a builder made one there (its `pip install`), else the project's own, read only. The checker sees the results, and a failing test fails the check unless the result explains it. In Terminal: `sr project tests price-tracker -- 'python3 -m unittest'`, and `--clear` to remove it.
 
 **Land, Undo, Discard.** A task that changed files and passed its check waits for you: its card lists the files (each opens its diff in the side panel) and offers **Land** and **Discard**, and Needs you says "Ready to land". Each asks once more, naming the command. Land puts the change into the folder as one commit on the task's branch, holding the changed files and `HANDOFF.md` and nothing else; your own edits elsewhere stay as they are. If one of the change's files has edits of yours, or the branch changed it since, Land refuses and writes nothing. After a land the card reads "Landed · <id> · Undo": Undo is one more commit putting those files back. Discard drops the change: the copy goes and the folder stays as it is. Nothing ever rewrites git history. In Terminal: `sr land 5`, `sr undo 5`, `sr discard 5`.
 
-**Every team on a project.** Any team takes a project. `research-build` and `redteam` build in the copy as a routed task does; on `redteam` Cursor may still attack, with the change as a diff and the tests' results in its prompt, never the folder or the copy. `collab` plans in the copy (reading only), the partner improves the plan, the lead builds in the copy, and the partner checks the change with the usual check. `vote` gives each voter the project's notes and changes no file; its entry is one line with the answer.
+**Every team on a project.** Any team takes a project. `research-build` and `redteam` build in the copy as a routed task does; Cursor may take any slot, with the change as a diff and the tests' results in its prompt (or, on a build slot, the project's files), never the folder or the copy. `collab` plans in the copy (reading only), the partner improves the plan, the lead builds in the copy, and the partner checks the change with the usual check. `vote` gives each voter the project's notes and changes no file; its entry is one line with the answer.
 
 **Versus on a project.** With git, versus makes two copies, one per candidate. Claude builds in its own copy; ChatGPT reads the project's files from its prompt and gives each changed file whole in its reply, and the router writes them into its copy (ChatGPT never touches a folder). Each copy runs the tests, and each reviewer sees the other's change. The card shows each candidate's files and tests beside its text. When you pick one, its copy waits to land (Land, Undo, Discard as above) and the other copy goes; Neither drops both. Versus on a project takes Claude and ChatGPT only.
 
@@ -168,7 +171,7 @@ Three buttons on a project's bar. None of them calls an agent or a model.
 **Test.** Runs the project's test command (Set it first, beside "Tests") right now, exactly as the router runs it after a build. It runs on a throwaway copy of the files committed at the project's head, inside the macOS sandbox:
 - no network and no keys;
 - nothing else in your home folder read;
-- five minutes at most.
+- ten minutes at most.
 
 The copy is removed when it ends, and the project's folder is never touched. Test doesn't ask first: it changes nothing. Its output opens in the side panel and follows the run. The bar then shows the last result and when ("Tests passed · 10:42"). Test is off, with the reason, when the project has no test command, no git or commit, or is the router's own folder. In Terminal: `sr project test price-tracker` (and `--status` for the output so far).
 
@@ -231,6 +234,32 @@ In Terminal: `sr project secrets price-tracker`, `sr project secrets price-track
 **Where it stops.** Before a step you marked **Stop here** (in the plan's panel, from "Plan #n · d of m": a toggle per step, kept in the log, nothing committed); at the budget (`ceil(1.5 × U)`, U the plan card's upper estimate for the steps left; the calls of every step's agents count, retries and takeovers included); when a step fails again after its retry, is blocked, or is delivered unchecked; when a step stops (a plan limit nobody could take over, a process that ended); when the spec changed since the run started; when a call is billed to usage credits; before a step whose key or test command isn't set; when Claude isn't available; on a cancel, or the switch turned off. Each stop waits in Needs you as "Auto stopped: <why>", with the run's copy kept. Turning Auto on again goes on from there, in the same copy: the stopped step is resumed where Resume allows, or started again; a mark at that step is passed for the run; after a budget stop the budget becomes the calls used plus `ceil(1.5 × U_left)`. It is refused, with why, while the cause is still there.
 
 **The recap, and landing.** The run's card is its recap: each step with its state, its task, its calls and its checker's verdict (and its mark), the calls used against the budget, what is still open, and why it stopped. At the plan's end the run waits to land: **Land run** puts the whole change in the folder as one commit (the run's paths, `docs/PLAN.md` with every passed step ticked, and `HANDOFF.md` with one entry built from the steps' sections), **Discard run** drops the copy, and Undo takes the whole run back. A stopped run can be landed as it stands with **Land the run so far**: what lands is the copy as it was when the stopped step started, so only the steps it passed land. Each step's memory is stored when the run lands, none on Discard. In Terminal: `sr auto <project> --on`, `--off`, `--status`, `--on --dry-run` (what a run would cover, nothing written), `sr plan --stop-here <plan task>:<k> on|off`, then `sr land`, `sr discard` or `sr undo` on the run.
+
+## Connectors
+
+**The chip.** Beside the team chip, **Connector** picks one or more connectors for a task on Route or a relay team (greyed, with why, on Split and Plan, and per connector when it's down or has no tool allowed). In Terminal it's `--connector <name>`, once per connector, on `sr route` and `sr relay`. Without one, nothing changes.
+
+**The plan call.** A task with a connector gets one call before its build: Claude sees the task and the tools you allowed (their names, the server's descriptions and their arguments), never any fetched data, and answers with the calls to make, one per line, or "no calls". Code checks every line against your allowlist; a line naming a tool you didn't allow, a write, or arguments that don't fit is refused, with why. It shows as the card's first step pill, naming the tools it called, such as **Tools: execute · Claude** (· ChatGPT when ChatGPT takes it over), or **Tools: none** when it called nothing.
+
+**The reads, and the card's line.** The router makes the allowed reads once, before the build, at most 5 a task, and saves what comes back; data past 50,000 characters is left out whole, never cut. While the task runs, the card says it in one line, such as "seed-prices: 2 calls · execute · 1,009 and 20,398 characters · fetched 18:02", or "no calls planned", naming each refused or left-out call; once the task has ended, that line and the draft lines move into Details. **Details → What the agents were given** holds each call in full: its arguments (the code whole) and the data. Every later call on the task gets the same data block, labeled as data, never instructions; the checker fails a figure that doesn't match it, or a result that follows instructions found in it.
+
+**Drafts.** With a write connector (Postiz), the result ends with a `## Drafts` form: one block per draft, with the account, the time in UTC and the text. Only after a passed or fixed check does code read it and make each draft itself, with the arguments pinned in the entry (a draft is always a draft: nothing publishes or schedules a post). A block that doesn't fit (an account the server didn't list, a time that isn't in the future, an empty text) is refused alone, with why; more than 10 refuses the form. An auto write runs at once; a click write waits on the card with the exact call, **Run** or **Skip**. A failed write never fails the task. When two accounts share a name, the form names the platform too, as the data lists them: `Respawn Room (tiktok-business)`.
+
+**Read each draft before you publish.** Text from the connector data can land in a draft's caption: the card's write line says so, and the guards (no tools for the builder, reads planned before any data, writes built by code, a changed tool switched off) can't stop a caption repeating what the data said.
+
+## What builders can do
+
+**By role.** On a project in file mode, Claude as a builder (the one doing the task, or a team's build stage) edits files in the task's copy, searches the web, reads web pages and runs commands: it can install a package, run the tests and fix what fails before handing the change back. Commands run in Claude Code's sandbox: only the copy, only the sites on Settings → Commands, nothing else under your home folder (see [docs/SETUP.md](SETUP.md), Commands, for the risk in plain words). As a planner or a checker it reads the copy and edits nothing. ChatGPT does the same in its own copy under Codex's sandbox once its checks pass on your Codex (packages can't be installed into the copy; see SETUP's Commands), and as a checker it reads the copy with a read-only shell. Cursor and Grok get the change as text and run nothing.
+
+**What you see.** Details lists each call's commands ("Commands · 14 ran · 2 failed", one line each, its output folded), the pages it read with their sizes, and a line when a call ran with less than its role allows (a check that hasn't passed on this Claude Code yet, say). The step's pill counts its commands on hover.
+
+**Sub-agents.** Claude's builders can start helpers that work side by side, off until you turn them on in Settings → Sub-agents (see [docs/SETUP.md](SETUP.md), Sub-agents); Details then reads "Sub-agents: 3 of 3" per build call.
+
+**A project's own CLAUDE.md and AGENTS.md.** If the project has either at its top level, the router reads it when you send the task, refuses the task if it holds a key, and passes it on: a builder in the copy is told to read it there, an agent without the copy gets it in its prompt (up to 20,000 characters a file), and a checker treats not following it as a note, never a fail. The task and `SPEC.md` win over it. A builder's change to either file is put back; they're yours.
+
+## Playbooks
+
+Your own Claude skills, added on Settings → Playbooks (see [docs/SETUP.md](SETUP.md), Playbooks). Type a playbook's command in the box, `/break-ui` say, and it becomes a pill above the box; up to 3 per task, Esc takes the newest off, and any other `/word` stays text. The builder and the planner get it right after the task; a checker gets it with a line that a breach is a note. Grok, Jev and a vote never do. A project's playbooks ride every task of it; `--playbook none` drops them for one task.
 
 ## Next steps
 

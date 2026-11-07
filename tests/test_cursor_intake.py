@@ -76,12 +76,12 @@ REFUSED = [("research-build", "research"), ("research-build", "build"), ("resear
 
 
 @pytest.mark.parametrize("preset, slot", REFUSED)
-def test_every_other_slot_is_refused_with_the_reason_before_any_row(conn, preset, slot):
-    code, out, row, hook, cursor = _relay(conn, preset, [(slot, "cursor")])
-    assert code == 2 and row is None and cursor.prompts == [] and hook.sent == []
-    assert (f"Refused: cursor may fill versus a or b; redteam attack or attack2 only (rules v2.28, Cursor), not {preset} "
-            f"{slot}.") in out
-    assert "Nothing was logged or sent." in out
+def test_every_other_slot_takes_cursor_now(preset, slot):
+    # lift brief 2, row 8 (K4): Cursor fills any slot (before: versus a or b and redteam's attack slots alone)
+    from tests.test_presets_fill import LOADED, ROSTER as FILL_ROSTER
+    filled, reasons = presets.slot_refusals(LOADED.presets[preset], [(slot, "cursor")], FILL_ROSTER)
+    assert not any("may fill" in r for r in reasons)
+    assert filled is not None or all("both hold" in r for r in reasons), reasons
 
 
 def test_a_not_live_cursor_is_refused_as_any_agent_is(conn):
@@ -92,15 +92,14 @@ def test_a_not_live_cursor_is_refused_as_any_agent_is(conn):
     assert code == 2 and row is None and "Refused: cursor is not live, so it can't fill slot b." in out
 
 
-def test_the_allow_list_is_the_rules_v2_28_one():
-    assert presets.SLOTS_FOR == {"cursor": {"versus": ("a", "b"), "redteam": ("attack", "attack2")}}  # brief 32
-    assert presets.slot_allowed("cursor", "versus", "a") and not presets.slot_allowed("cursor", "versus", "c")
-    assert presets.slot_allowed("grok", "collab", "lead") and presets.slot_allowed("chatgpt", "vote", "c")
+def test_the_allow_list_is_gone():
+    # lift brief 2, row 8 (K4): rules v2.28's fixed list goes; any live agent may fill any slot
+    assert not hasattr(presets, "SLOTS_FOR") and not hasattr(presets, "slot_allowed")
 
 
 # ---------- --project with a Cursor slot ----------
 
-def test_project_with_a_cursor_slot_is_refused_with_the_cursor_reason_first(conn, tmp_path, monkeypatch):
+def test_project_with_a_cursor_slot_is_not_refused_for_being_cursors(conn, tmp_path, monkeypatch):
     from router import projects
     monkeypatch.setattr(projects, "REGISTRY_PATH", tmp_path / "config" / "projects.json")
     folder = tmp_path / "demo"
@@ -108,10 +107,8 @@ def test_project_with_a_cursor_slot_is_refused_with_the_cursor_reason_first(conn
     (folder / "HANDOFF.md").write_text(f"# demo\n\n{projects.START}\n\n{projects.END}\n")
     projects.add("demo", str(folder))
     code, out, row, hook, cursor = _relay(conn, "versus", [("b", "cursor")], project="demo")
-    assert code == 2 and row is None and cursor.prompts == []
-    assert ("Refused: --project with cursor in slot b is refused: on a --project task Cursor may fill redteam's attack or "
-            "attack2 only (rules v2.28, Cursor; brief 32). Nothing was logged or sent.") in out
-    assert "research-build and redteam only" not in out  # the Cursor reason, not the preset's
+    # lift brief 2, row 8 (K4): a Cursor slot on a --project task is no longer refused for being Cursor's
+    assert "may fill redteam's attack or attack2 only" not in out and "--project with cursor in slot" not in out
 
 
 # ---------- the command-line length (decision 2) ----------

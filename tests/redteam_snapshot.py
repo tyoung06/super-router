@@ -43,7 +43,7 @@ _ID = re.compile(r"sr-\d{8}-\d{6}-[0-9a-f]{4}")
 
 def _clean(prompts):
     date = today()
-    return [_ID.sub("TASK", p).replace(date, "<DATE>") for p in prompts]
+    return [_ID.sub("TASK", p).replace(date, "<DATE>").replace(date.split(" (")[0], "<DATE>") for p in prompts]
 
 
 def _relay(conn, loaded, claude, chat, cursor, cursor_ready):

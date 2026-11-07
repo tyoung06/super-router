@@ -265,7 +265,7 @@ def test_every_check_and_recheck_says_the_tasks_date_before_the_blocks(conn):
     row = _routed(conn)
     log.add_call(conn, "sr-1", "sr-1", "do", "claude", status="done", text=RESULT)
     from router import memory
-    line = checking.SENT_ON_LINE.format(date=memory.local_date(row["created_at"]))
+    line = checking.SENT_ON_LINE.format(date=memory.sent_on(row["created_at"]))
     _, _, _, check, _ = _plan(conn, row, checking.Step("check", result=RESULT))
     _before_task(check, line)
     assert check.index(checking.count_line(TASK, RESULT)) < check.index(line)  # after the count line

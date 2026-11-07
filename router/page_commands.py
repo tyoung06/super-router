@@ -22,6 +22,7 @@ ACTIONS = ("send", "floor", "pick", "resume", "fallback", "cancel", "check", "sp
            "split_edit",  # brief 29 (decision 8): `sr split --edit`, a piece's text or team before the approval
            "project_new",  # brief 26 (decision 9): `sr project new`
            "memory_switch",  # brief 27 (decision 10): `sr memory on|off`
+           "subagents_switch",  # lift brief 3, row 6: `sr subagents [on|off] [--max <n>]`
            # brief 28 (decision 20): the router's own writes in a project, every one by the router, none by the page
            "land", "undo", "discard", "project_files", "project_git", "project_tests",
            # brief 30 (decisions 8 and 12 to 15): the router notes' save, a project's notes, a pin, a save into a
@@ -40,7 +41,16 @@ ACTIONS = ("send", "floor", "pick", "resume", "fallback", "cancel", "check", "sp
            # brief 33.3 (decisions 6 and 12): Setup's Models row: a default of the owner's own set or cleared, the Fable switch
            "models_set", "models_clear", "models_fable",
            # brief 34 (decisions 10 and 13): the Auto switch (on behind the page's confirm, off at once) and a step's stop-here
-           "auto_on", "auto_off", "plan_stop_here")
+           "auto_on", "auto_off", "plan_stop_here",
+           # the connector brief (row 8): Settings → Connectors (Add with the key on stdin, a tool's kind, Remove) and a
+           # card's click write; never `auto`, which is Terminal's alone
+           "connectors_add", "connectors_tools", "connectors_remove", "connectors_write",
+           # lift brief 1, row 11: Settings → Commands (a site added or removed) and Settings → Playbooks
+           "commands_add", "commands_remove",
+           "playbooks_add", "playbooks_remove", "playbooks_command", "playbooks_project")
+HOST = re.compile(r"[a-z0-9][a-z0-9.-]{0,252}")  # a plain site name; the router checks every other rule (bad_domain)
+PLAYBOOK_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,79}")
+PLAYBOOK_COMMAND = re.compile(r"/[a-z0-9][a-z0-9-]{0,39}")
 PLAN_CHANGES = ("text", "done_when", "team", "up", "down", "drop", "covers")  # brief 33.1 (decision 11): one per command; 33.2: covers
 STEP = re.compile(r"(sr-\d{8}-\d{6}-[0-9a-f]{4}):([0-9]{1,3})")  # brief 33.1 (decision 12): <plan task>:<k>
 HASH = re.compile(r"[0-9a-f]{16}")  # brief 30: `--expect`, the hash `sr notes` and `sr project notes` give
@@ -52,6 +62,9 @@ MODEL_AGENTS = ("claude", "chatgpt", "cursor")  # brief 33.3: the agents with a 
 MODEL_NAME = re.compile(r"[a-z][a-z0-9.-]{0,79}")  # a model id or alias, as the allowlists spell them (the router checks it too)
 MODEL_WORD = re.compile(r"[a-z][a-z0-9_-]{0,39}")  # a team, role or skill word in a selector
 PICKS = ("a", "b", "c", "none")
+CONNECTOR_NAME = re.compile(r"[a-z0-9-]{1,40}")  # as `sr connectors add` checks it
+TOOL_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,79}")
+CONNECTOR_KINDS = ("read", "write", "off")  # the page's select; `auto` is set in Terminal only
 ANSWERS = ("y", "n")
 
 
@@ -189,11 +202,18 @@ def _notes_text(value, what):
     return value
 
 
+NOTES_PIECES = ("all_agents", "claude", "chatgpt", "cursor", "grok", "planner", "judges")  # lift brief 1, row 8
+
+
 def _notes_save(request):
-    """Brief 30 (decision 8): `sr notes save --json --expect <hash> -- <the whole file>`; shown by its length."""
-    args = ("notes", "save", "--json", "--expect", _expect(request.get("expect")), "--",
+    """Brief 30 (decision 8); lift brief 1, row 8: `sr notes save --json --piece <p> --expect <hash> -- <the piece>`;
+    shown by its length."""
+    piece = request.get("piece")
+    if piece not in NOTES_PIECES:
+        raise Refused("the piece must be one of the router notes' pieces")
+    args = ("notes", "save", "--json", "--piece", piece, "--expect", _expect(request.get("expect")), "--",
             _notes_text(request.get("text"), "the router notes"))
-    return Command(args, frozenset({2}), (6, "the notes"))
+    return Command(args, frozenset({2}), (8, "the notes"))
 
 
 def _project_notes_save(request):
@@ -406,19 +426,133 @@ def _plan_edit(request):
     return Command(tuple(args), frozenset({1}))
 
 
+def _playbooks(request, status):
+    """Lift brief 1, row 10: `--playbook <name>` per pill, each a playbook status lists, once each, at most 3."""
+    picks = request.get("playbooks")
+    if picks is None or picks == []:
+        return []
+    if not isinstance(picks, list):
+        raise Refused("playbooks must be a list of names")
+    listed = {p.get("name") for p in ((status.get("playbooks") or {}).get("list") or []) if isinstance(p, dict)}
+    found = []
+    for name in picks:
+        if not isinstance(name, str) or name not in listed:
+            raise Refused(f"no playbook {str(name)[:40]}")
+        if name in found:
+            raise Refused("a playbook goes once per task")
+        found.append(name)
+    if len(found) > 3:
+        raise Refused("a task takes at most 3 playbooks")
+    return [part for name in found for part in ("--playbook", name)]
+
+
+def _connectors(request, status, team):
+    """The connector brief (row 8): `--connector <name>` per pick, each one status lists, once; Route and the relay teams
+    only."""
+    picks = request.get("connectors")
+    if picks is None or picks == []:
+        return []
+    if team in ("split", "plan"):
+        raise Refused("connectors go on Route and the relay teams, never Split or Plan")
+    if not isinstance(picks, list):
+        raise Refused("connectors must be a list of names")
+    listed = {c.get("name") for c in ((status.get("connectors") or {}).get("list") or []) if isinstance(c, dict)}
+    found = []
+    for name in picks:
+        if not isinstance(name, str) or name not in listed:
+            raise Refused(f"no connector {str(name)[:40]}")
+        if name in found:
+            raise Refused("a connector goes once per task")
+        found.append(name)
+    return [part for name in found for part in ("--connector", name)]
+
+
+def _connector_name(value):
+    if not isinstance(value, str) or not CONNECTOR_NAME.fullmatch(value):
+        raise Refused("a connector's name is lower case letters, digits and -")
+    return value
+
+
+def _playbook_name(value, what="a playbook's name"):
+    if not isinstance(value, str) or not PLAYBOOK_NAME.fullmatch(value):
+        raise Refused(f"{what} is lower-case letters, digits and dashes")
+    return value
+
+
+def _playbooks_action(action, request):
+    head, marks = ["playbooks", "--json"], frozenset({1, 2})
+    if action in ("playbooks_add", "playbooks_remove"):
+        return Command(tuple(head + [action.split("_")[1], _playbook_name(request.get("name"))]), marks)
+    if action == "playbooks_command":
+        command = request.get("command")
+        if not isinstance(command, str) or not PLAYBOOK_COMMAND.fullmatch(command):
+            raise Refused("a command is / then lower-case letters, digits and dashes")
+        return Command(tuple(head + ["command", _playbook_name(request.get("name")), "--set", command]), marks)
+    project, names = request.get("project"), request.get("names")  # playbooks_project
+    project = project_name(project)
+    if not isinstance(names, list) or len(names) > 3:
+        raise Refused("a project's playbooks are a list of at most 3 names")
+    names = [_playbook_name(n) for n in names]
+    if len(set(names)) != len(names):
+        raise Refused("a playbook goes once")
+    tail = ["--set", ",".join(names)] if names else ["--clear"]
+    return Command(tuple(head + ["project", project] + tail), marks)
+
+
+def _connectors_action(action, request):
+    head = ["connectors", "--json", "--source", "ui"]
+    marks = frozenset({1, 2, 3})
+    if action == "connectors_add":
+        name, url = _connector_name(request.get("name")), _value(request.get("url"), "the URL")
+        if not (url.startswith("https://") or url.startswith("http://127.0.0.1")):
+            raise Refused("a connector's URL is https")
+        args = head + ["add", name, url]
+        key_name, key = request.get("key_name"), request.get("key")
+        if key_name not in (None, ""):
+            if not isinstance(key_name, str) or not SECRET_NAME.fullmatch(key_name):
+                raise Refused("a key's name is capital letters, digits and _ (like GARDEN_KEY)")
+            args += ["--key-name", key_name]
+        elif key not in (None, ""):
+            raise Refused("a key needs its name")
+        if key not in (None, ""):
+            if not isinstance(key, str) or "\x00" in key or "\n" in key or "\r" in key or len(key) > SECRET_LIMIT:
+                raise Refused("the key must be one line of text, at most 4,096 characters, with no NUL")
+        return Command(tuple(args), marks, stdin=key if isinstance(key, str) else "")
+    if action == "connectors_tools":
+        name, tool, kind = _connector_name(request.get("name")), request.get("tool"), request.get("kind")
+        if not isinstance(tool, str) or not TOOL_NAME.fullmatch(tool):
+            raise Refused("a tool's name is letters, digits, _, . and -")
+        if kind not in CONNECTOR_KINDS:
+            raise Refused("a tool is read, write or off here (auto is set in Terminal)")
+        flag = ["--off", tool] if kind == "off" else ["--allow", f"{tool}={kind}"]
+        return Command(tuple(head + ["tools", name] + flag), marks)
+    if action == "connectors_remove":
+        return Command(tuple(head + ["remove", _connector_name(request.get("name"))]), marks)
+    run, skip = request.get("run"), request.get("skip")  # connectors_write
+    if (run is None) == (skip is None):
+        raise Refused("a write is Run or Skip, one of them")
+    k = run if run is not None else skip
+    if not isinstance(k, int) or isinstance(k, bool) or not 0 < k < 1000:
+        raise Refused("a write's number is a whole number")
+    return Command(tuple(head + ["write", _task_id(request.get("task_id")), "--run" if run is not None else "--skip",
+                                 str(k)]), marks)
+
+
 def _send(request, status):
     team, text = request.get("team"), _text(request.get("text"))
+    picks = _connectors(request, status, team)  # the connector brief (row 8): checked before any other part
+    playbook_flags = _playbooks(request, status)  # lift brief 1, row 10: the composer's /name pills, on every team
     if team == "split":  # brief 29 (decision 1): the last team
-        return _split_send(request, text, _models_flags(request, status))
+        return _split_send(request, text, _models_flags(request, status) + playbook_flags)
     if team == "plan":  # brief 33.1 (decision 1): after Split, on a project only
-        return _plan_send(request, text, _models_flags(request, status))
+        return _plan_send(request, text, _models_flags(request, status) + playbook_flags)
     slots, files, web = request.get("slots") or {}, request.get("files") or [], request.get("web")
-    model_flags = _models_flags(request, status)  # brief 33.3 (decision 4): the Models sheet's choices, on every team
+    model_flags = _models_flags(request, status) + playbook_flags  # brief 33.3 (decision 4): on every team
     if team == "route":
         if slots:
             raise Refused("slots go on a team, not on Route")
         args, marks = _head("route")
-        args += _tag(request) + _carried(request) + model_flags
+        args += picks + _tag(request) + _carried(request) + model_flags
         skill = request.get("skill")
         if skill is not None:  # brief 24 (decision 13): without Jev the page asks you for the skill first
             keys = [s.get("key") for s in status.get("skills") or [] if isinstance(s, dict)]
@@ -455,6 +589,7 @@ def _send(request, status):
         if agent not in (by_name[slot].get("allowed") or []):
             raise Refused(f"{str(agent)[:40]} can't fill slot {slot} on {team}")
     args, marks = _head("relay", team)
+    args += picks
     for name in by_name:  # the preset's own slot order, so the command line is stable
         if name in slots:
             args += [f"--{name}", slots[name]]
@@ -539,6 +674,16 @@ def build(request, status):
         raise Refused(f"no action {str(action)[:40]}; the page runs {', '.join(ACTIONS)}")
     if action == "send":
         return _send(request, status)
+    if action.startswith("connectors_"):  # the connector brief (row 8)
+        return _connectors_action(action, request)
+    if action in ("commands_add", "commands_remove"):  # lift brief 1, row 11: Settings → Commands
+        host = request.get("host")
+        if not isinstance(host, str) or not HOST.fullmatch(host):
+            raise Refused("a site is a plain name like pypi.org: lower-case letters, digits, dots and dashes")
+        return Command(("commands", "domains", "--json", "--add" if action == "commands_add" else "--remove", host),
+                       frozenset({1, 2}))
+    if action.startswith("playbooks_"):  # lift brief 1, row 11: Settings → Playbooks
+        return _playbooks_action(action, request)
     if action == "floor":  # decision 12: the row's text with --skill and --answers, nothing else
         args, marks = _head("route")
         args += ["--skill", _skill(request.get("skill"), status), "--answers", _task_id(request.get("answers"), "the floor row"),
@@ -641,6 +786,16 @@ def build(request, status):
         if to not in ("on", "off"):
             raise Refused("the Fable switch goes on or off")
         return Command(("models", "fable", to, "--json"), frozenset({3}))
+    if action == "subagents_switch":  # lift brief 3, row 6: Settings -> Sub-agents' switch and its Most per call box
+        to, most = request.get("to"), request.get("max")
+        if to is None and most is None:
+            raise Refused("the sub-agents switch goes on or off, or sets the most per call")
+        if to is not None and to not in ("on", "off"):
+            raise Refused("the sub-agents switch goes on or off")
+        if most is not None and (not isinstance(most, int) or isinstance(most, bool) or most < 1):
+            raise Refused("the most per call is a whole number from 1")
+        args = ("subagents", *((to,) if to else ()), *(("--max", str(most)) if most is not None else ()), "--json")
+        return Command(args, frozenset({len(args) - 1}))
     if action == "memory_switch":  # brief 27 (decision 10): the Setup sheet's switch; any other `to` runs nothing
         to = request.get("to")
         if to not in ("on", "off"):

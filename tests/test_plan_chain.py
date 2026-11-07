@@ -256,7 +256,7 @@ def test_a_stopped_planner_call_is_never_taken_over_and_resume_makes_it_again_by
 
 def _everyone():
     from tests.test_routing_availability import Gate  # a command's gate answering from a table; everyone available
-    return Gate()
+    return Gate(cursor=True)
 
 
 def test_a_plan_has_no_fallback(project, conn, runner):

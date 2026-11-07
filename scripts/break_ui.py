@@ -56,7 +56,8 @@ _LINE = "region,store,week,units,revenue,returns,notes\nnorth,Maple Street,2026-
 BIG_RESULT = "Here is the full export you asked for.\n\n```csv\n" + _LINE * (2_000_000 // len(_LINE)) + "```\n"
 SCENARIOS = ("demo", "worst", "empty", "one", "two-agents", "null-lights", "status-failing", "newproject", "memoryswitch",
              "projectfiles", "split", "checker291", "notes30", "projects31", "redteam32", "pinned321", "next33",
-             "plan331", "models333", "auto34", "spec332", "q334", "uia", "pills", "bar-wrong")
+             "plan331", "models333", "auto34", "spec332", "q334", "uia", "pills", "bar-wrong",
+             "subagents")  # lift brief 3, row 6
 # Brief 29.1: the checker's worst cases. A check item is one line of a model's reply with no limit, so as long as a
 # checker writes one (a full source URL with no break in it, a quoted error, Polish names); a blocked line likewise; a
 # versus candidate's change at the copy's limit (500 files, deep paths, binaries) beside one that changed nothing; a test
@@ -240,6 +241,7 @@ def build(out):
     _uia(out / "uia", log, status, shows)
     _pills(out / "pills", log, status, shows)
     _bar_wrong(out / "bar-wrong", status)
+    _subagents(out / "subagents", log, status, shows)
     return out
 
 
@@ -1363,6 +1365,36 @@ def _pills(root, log, status, shows):
     _save(root, log, status, rows, shows)
 
 
+def _subagents(root, log, status, shows):
+    """Lift brief 3, row 6: Settings -> Sub-agents at a max of 9,999 with the switch off and Claude's check failed, a build
+    call that started 9,999 helpers, one stopped at the limit, and a fix call with none. Clones of a demo card only."""
+    rows, shows, status, ids = copy.deepcopy(log["tasks"]), copy.deepcopy(shows), copy.deepcopy(status), Ids()
+    status["subagents"] = {"setting": "off", "max": 9999, "ready": False,
+                           "why": "Claude Code 2.1.319's sub-agent check failed (the helper's write one folder up landed)"}
+    base = _base(rows, lambda t: t["mode"] == "route" and t.get("outcome") == "passed" and not t.get("project"))
+    n = max(t["n"] for t in rows)
+    for text, record, failed in (("Sub-agents: 9,999 of 9,999.", {"used": 9999, "max": 9999, "refused": 0}, False),
+                                 ("Sub-agents: stopped at the limit.", {"used": 9999, "max": 9999, "refused": 1}, True),
+                                 ("Sub-agents: a fix with none.", {"used": 0, "max": 3, "refused": 0}, False)):
+        n += 1
+        task_id, when = ids.next()
+        row = {**copy.deepcopy(base), "task_id": task_id, "n": n, "task": text, "created_at": when, "updated_at": when}
+        show = copy.deepcopy(shows[base["task_id"]])
+        calls = show["calls"]
+        calls[0] = {**calls[0], "call_id": task_id, "subagents": record,
+                    "commands": {"ran": 12345, "failed": 0, "file": None}}
+        if failed:
+            row.update(status="failed", outcome="subagent_limit", result="Stopped: 10,000 sub-agents, your limit is 9,999",
+                       resume={"ok": True, "agent": "claude", "substitute": "claude", "checker": None, "reason": None})
+            calls[:] = [{**calls[0], "status": "failed", "reason_code": "subagent_limit",
+                         "text": "Stopped: 10,000 sub-agents, your limit is 9,999"}]
+        show.update(row)
+        show["calls"] = calls
+        rows.append(row)
+        shows[task_id] = show
+    _save(root, log, status, rows, shows)
+
+
 def _save(root, log, status, rows, shows):
     shutil.rmtree(root / "tasks")
     for task_id, show in shows.items():
@@ -1966,9 +1998,29 @@ def _models333(root, log, status, shows):
     _save(root, log, status, rows, shows)
 
 
-if __name__ == "__main__":
-    target = build(sys.argv[1])
+def parse_args(argv):
+    """Cleanup 3, row 4 (L3-6): OUT_DIR, --serve and --base N, read by argparse. -h/--help prints the usage and exits 0;
+    no OUT_DIR, a --base with no number, or an OUT_DIR starting with - exits 2. Nothing is written before the parse."""
+    import argparse
+    parser = argparse.ArgumentParser(prog="break_ui.py",
+                                     description="The page's worst cases as demo roots, one folder per scenario.")
+    parser.add_argument("out_dir", metavar="OUT_DIR", help="the folder to write the scenarios into (made again)")
+    parser.add_argument("--serve", action="store_true", help="serve them, with the switcher page")
+    parser.add_argument("--base", type=int, default=8800, metavar="N",
+                        help="the switcher's port; each scenario takes the next ones (default 8800)")
+    args = parser.parse_args(argv)
+    if args.out_dir.startswith("-"):
+        parser.error("OUT_DIR can't start with -")
+    return args
+
+
+def main(argv=None):
+    args = parse_args(sys.argv[1:] if argv is None else argv)
+    target = build(args.out_dir)
     print(f"scenarios written to {target}")
-    if "--serve" in sys.argv[2:]:
-        args = sys.argv[2:]
-        serve(target, int(args[args.index("--base") + 1]) if "--base" in args else 8800)
+    if args.serve:
+        serve(target, args.base)
+
+
+if __name__ == "__main__":
+    main()

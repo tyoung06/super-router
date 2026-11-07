@@ -83,9 +83,10 @@ def test_a_failed_check_gets_the_leads_fix_round_in_the_copy(project, conn, runn
         "calc.py", "test_calc.py"]
 
 
-def test_a_lead_other_than_claude_on_a_git_project_is_refused(project, conn, runner):
-    code, out, row, hook = collab(conn, worker=CopyWorker(), chatgpt=Chat(), slots=[("lead", "chatgpt"), ("partner", "claude")])
-    assert code == 2 and row is None and "only Claude changes project files" in out
+def test_a_grok_lead_on_a_git_project_is_refused(project, conn, runner):
+    # lift brief 2, row 5: a ChatGPT or Cursor lead builds on a git project now; Grok's is refused (before: any but Claude)
+    code, out, row, hook = collab(conn, worker=CopyWorker(), chatgpt=Chat(), slots=[("lead", "grok"), ("partner", "claude")])
+    assert code == 2 and row is None and "Grok can't build on a file-mode project (slot lead)" in out
 
 
 def test_cursor_never_fills_a_collab_slot(project, conn, runner):

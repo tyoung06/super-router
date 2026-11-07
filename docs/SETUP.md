@@ -57,9 +57,11 @@ You never run a maintenance command: the router checks each agent's safety and s
 
 **Ready on the page.** Claude's light turns green. Its words, on hover or in the list a click on any box opens, read "online" with its version. "Search on" appears once the router's search check passes on that version; the router runs that check itself right before Claude's first task that may search.
 
+**What it may do, by role.** As a builder (a doer or a build stage on a project) Claude edits files in the task's copy, searches the web, reads web pages and runs commands in a sandbox (see Commands). As a planner or a judge it reads the copy and searches, and edits nothing. Each ability turns on only once its own check passes on the installed Claude Code; the router runs a missing check itself before the first call that needs it. A call that ran with less than its role allows says so in Details, in one line.
+
 ## ChatGPT
 
-**What it's for.** Checking most results, building web research, and a voice in Versus and Vote.
+**What it's for.** Checking most results, building web research, and a voice in Versus and Vote. On a project it builds in its own copy with commands once its checks pass on your Codex (see Commands), and it takes over a stopped Claude build there, in the same copy put back to before Claude's call.
 
 **What it costs.** Your ChatGPT plan, through OpenAI's Codex command line signed in with your ChatGPT account. Never an API key.
 
@@ -79,7 +81,7 @@ ChatGPT's safety check runs itself: the first time ChatGPT is about to work on a
 
 ## Cursor
 
-**What it's for.** A second coding voice in Versus: it builds candidate A or B from the task alone and reviews the other. It is also the second attacker on Redteam and on a plan: it gets the build or the plan in its prompt and lists the weak spots it finds, never seeing the first attacker's list. Either way it reads nothing, writes nothing and runs nothing: every tool is switched off, and everything it gets is text in its prompt.
+**What it's for.** A second coding voice in Versus: it builds candidate A or B from the task alone and reviews the other. It is also the second attacker on Redteam and on a plan: it gets the build or the plan in its prompt and lists the weak spots it finds, never seeing the first attacker's list. You can put it in any slot of any team, on a project too, and it checks a result last in line when no other agent can. It works in text: it reads nothing, writes nothing and runs nothing, every tool is switched off, and everything it gets is text in its prompt; on a project's build slot the router writes its files into the copy from its reply. It never takes over another agent's call. Its own sandbox didn't hold on its last two versions, so building in a copy waits for a later version.
 
 **What it costs.** The X Subscription's included weekly pool, the same pool Grok Bot and the Grok apps draw from. Keep the prepaid balance at $0 and auto top-up off, so nothing can be billed. Only Grok models, pinned by name. Never set `CURSOR_API_KEY`: it is a billing switch, and the router refuses to run while it is set.
 
@@ -184,21 +186,39 @@ Its first start downloads one embedding model (about 470 MB). After that the rou
 
 **Install it, once.** macOS ships git with Apple's command line tools. In Terminal, run `git --version`; if macOS offers to install the command line tools, say yes. That's all: the router finds git by itself. (Homebrew's `git` works too.)
 
+**Where the copies live.** A task's copy of a project, and the router's history of it, live in `super-router-<your user number>` inside the Mac's Shared folder (beside your home folder, not in it), a folder only you can open (so the sandboxes' home-folder rule never sits on a copy). The router makes it the first time, owner-only, and refuses to use it if it is a link, belongs to another user or is open to others: file mode is then off, with why. The `copies_root` setting (this Mac's local settings) puts it elsewhere; never a folder iCloud syncs.
+
 **On the page.** Settings → Setup's Git row says installed (with its version) or not installed. Each project's bar says whether it is in file mode, and why not when it isn't: "no git yet: Turn on undo", "Claude's file check failed on Claude Code <version>" (the router runs the check by itself before the first file-mode task on each Claude Code version; until then the bar reads on), "this is the router's own folder", or "too big for a copy".
 
 ## Router notes
 
-**What they're for.** Some things every agent should know on every task: how you like answers, your stack, what never to do; and some only one agent should, like how ChatGPT should check or what Grok should name. The router notes are one file, edited here, sent first with every agent call as your standing instructions. Nothing is sent while they're empty.
+**What they're for.** Some things every agent should know on every task: how you like answers, your stack, what never to do; and some only one agent should, like how ChatGPT should check or what Grok should name. The router notes are a few short pieces, each edited on its own here, sent first with every agent call as your standing instructions. Nothing is sent while they're empty.
 
-**The six sections, and who gets which.** The file has six headings, `## All agents`, `## Claude`, `## ChatGPT`, `## Grok`, `## Cursor` and `## Planner`, each at most once, in any order, with your lines under each, for example `<a line every agent should follow>` under All agents and `<how you like a task split and its teams picked>` under Planner. A `###` line is just text; any other `## ` heading, or text before the first heading, is refused, naming its line. Every call gets **All agents** and the section of the agent making that call: the one doing the task, every stage of a team, every check and fix round, a takeover or a substitute (its own section, never the stopped agent's). **Planner** goes to a split's plan and to a project plan's planning calls. Jev never gets them, and neither does memory, a probe or a project's files.
+**The pieces, and who gets which.** Seven pieces: **All agents**, **Claude**, **ChatGPT**, **Grok**, **Cursor**, **Planner** and **Judges**, each its own file and at most 8,000 characters. Every call gets All agents and the piece of the agent making that call: the one doing the task, every stage of a team, every check and fix round, a takeover or a substitute (its own piece, never the stopped agent's). **Planner** goes to a split's plan and to a project plan's planning calls. **Judges** goes to every check, re-check, review and attack, whoever makes it. Jev never gets them, and neither does memory, a probe or a project's files. A piece's text is plain: a `## ` line inside it is refused, naming its line.
+
+**From one file to pieces.** If you had the older single file (`config/router-notes.md`, six `## ` headings), the router copies it into the pieces once, byte for byte, the first time it reads the notes, and then leaves that file alone. The Router notes sheet says when that happened, once.
 
 **The task wins.** The notes go first, and the prompt says the task, the instructions after them and the reply format win any conflict. A checker never fails a result for not following them: at most it mentions it as a note.
 
-**Grok's room.** Grok Bot's prompt has a limit, so its share (All agents plus Grok) rides only on a call where it fits; past the limit the memory block gives way first, then the notes, whole, then the project's notes, and the card says when they were left out.
+**Grok's room.** Grok Bot's prompt has a limit, so its share (All agents plus Grok) rides only on a call where it fits; past the limit the memory block gives way first, then the notes, whole, then the project's notes, and the card says when they were left out. The Grok tab warns when its piece is long enough to give way often.
 
 **Keep them free of anything private.** They go to every agent's service with the prompt, Grok Bot's inbox included. A value from your `.env`, or anything that looks like a key, is refused when you save, at each task, and before each call, naming the line, never its text.
 
-**On the page.** Settings → Router notes → **Edit** opens the file in one box (the six empty headings when there's none yet), with each section's characters, the cap (6,000 characters) and Grok's share. **Save** checks the whole file and writes it; a refusal shows the router's words and keeps what you typed. A task takes the notes as they are when you send it, so an edit never changes a task that's running. In Terminal: `sr notes` prints them, and `sr notes save -- '<the whole file>'` saves them. The file is `config/router-notes.md`, this Mac's own; it is never committed or published.
+**On the page.** Settings → Router notes → **Edit** opens a tab per piece, each with its characters against its cap and its own **Save**, which checks that piece and writes it alone; a refusal shows the router's words and keeps what you typed. A task takes the notes as they are when you send it, so an edit never changes a task that's running. In Terminal: `sr notes` prints every piece, and `sr notes save --piece <piece> -- '<its text>'` saves one (`all_agents`, `claude`, `chatgpt`, `grok`, `cursor`, `planner`, `judges`). The pieces live in `config/router-notes/`, this Mac's own; they are never committed or published.
+
+## Connectors
+
+**What a connector is.** A server you add yourself that a task can read from before its build, and, for one kind of server, make a draft on after its check. The router is an MCP client: each connector is one entry in `config/connectors.local.json` (this Mac's own, never committed or published), written only by `sr connectors`. Version 1 takes remote servers over https, with a key or with none; no OAuth and no local servers.
+
+**Add.** Settings → Connectors → Add (the URL, a name, the key's name and the key), or in Terminal `sr connectors add <name> <url> [--key-name <NAME>]`, which asks for the key without showing it (press Enter for none). The router checks the server (the handshake and its tool list: no model call, no tool call), adds every tool **off** with its description as you saw it, and writes the key to the router's `.env` under that name. The key goes only to its own server, in the request's `Authorization` header: never into a URL, a log row, the JSON, an agent's prompt or this page, and the password field clears at Save.
+
+**Read, write and auto.** Each tool is **read**, **write** or **off**. A read runs on its own only when the server itself marks it read-only. A write runs only on your click on the exact call (Run or Skip on the card). **Auto** is a write whose arguments code pins, set in Terminal only: `sr connectors auto <name> <tool> --pin <arg>=<value>…`; the page shows it as "auto · set in Terminal". A write built from a draft (Postiz's post tool) needs those pins too: to keep the click, set it to auto with its pins first, then allow it as a write; the pins stay until you turn it off. A tool the entry doesn't list is never offered to a model and never run.
+
+**never_connect.** A list of words in this Mac's `config/settings.local.json` (`"never_connect": ["…"]`, never in a tracked file); Add refuses a server whose host or name holds one of them, and the refusal names the word, never the address. Put your brokers and banks on it: none is ever connected. A value that isn't a list of words refuses every Add until it's fixed.
+
+**The check and drift.** Each connector's check runs at Add, at every task that picks it, and at most every 10 minutes for Settings → Connectors and `sr status`. When the server's tools change, the file says so once: a new tool stays off, a tool whose description changed is switched off (`drifted: description`), and a read that loses the server's read-only mark becomes a click write (`drifted: read_only`). A drifted tool needs allowing again. A running task keeps the tools as they were when you sent it, and a tool that changes mid-task is refused at its read.
+
+**CoinGecko's keyless server, plainly.** `https://mcp.api.coingecko.com/mcp` has two tools, `search_docs` and `execute`, both marked read-only. `execute` runs code: its argument is a short TypeScript function that the planning call writes, run on CoinGecko's machine against its own SDK. Allow `execute` as a read and leave `search_docs` off: `sr connectors add coingecko https://mcp.api.coingecko.com/mcp`, then `sr connectors tools coingecko --allow execute=read`. The router logs and shows the code exactly, and refuses code past 4,000 characters.
 
 ## Models
 
@@ -213,3 +233,58 @@ Its first start downloads one embedding model (about 470 MB). After that the rou
 **Per task.** Team → **Models…** (or `/model`) picks the model each agent uses on one task, with Defaults first; a choice shows as a pill in the composer and goes as `--model <agent>=<model>`. On Route it applies to whatever calls that agent makes; on a team only to an agent the team's slots hold; on Split to the plan and the join (each piece uses its team's defaults). A chip and Run again carry no choice. In Terminal: `sr models` prints the defaults in effect, `sr models set --skill code --agent claude --model opus` writes one, `sr models fable on` or `off` is the switch, each with `--json`.
 
 **Records.** Every Claude and ChatGPT call row keeps the model asked, the model that answered (from the tool's own stream), its time limit and its effort; a card's Details lists them, and the card says when the model that answered differs from the one asked (Fable's safety fallback re-runs some requests on Opus). Time limits go by model: 600 seconds on Haiku and Sonnet, 1,200 on Opus and Fable.
+
+## Commands
+
+**What it's for.** A builder that can run commands can install a package, run the tests and fix what fails before it hands the change back. Claude's and ChatGPT's builder calls on a project in file mode may run commands in their own copy of the project.
+
+**The sandbox.** Commands run in Claude Code's sandbox: they write only in the task's copy and its scratch folders, read nothing else under your home folder, and reach only the sites on the list below (by default the npm and Python package sites). The copy never holds your `.env`, so no key is there to leak. Nothing reaches your real project folder until you Land the change, and if a builder makes a `.env` in its copy the task stops.
+
+**The risk, plainly.** Install scripts run too, inside the sandbox. Page reads are different: a builder may read any web page, and hidden text in a page could talk it into sending the project's code to a stranger's server. Keep secrets out of the project's tracked files, and Land only a change you've read.
+
+**Every command is kept.** Each call's commands and their output are kept with the task; Details shows "Commands · 14 ran · 2 failed", one line per command, its output folded, and the step's pill counts them.
+
+**ChatGPT's sandbox.** ChatGPT's commands run in Codex's own sandbox, set by the router for each call: writes only in the task's copy and a scratch temp folder, nothing read under your home folder (not even the home folder itself), no other task's copy and not the router's history of any copy, and the network only to the same sites, through Codex's own proxy, which refuses anything on this Mac (the memory store, the control page). Since the copies moved outside your home folder, a `.venv` ChatGPT makes in its copy works, and so do `.venv/bin/pip install <name>`, `npm install` and `git`; the router's own test run uses the copy's `.venv` when the test command starts with `.venv/`. ChatGPT still writes files with its shell (Codex's own patch tool and image viewer can't run there: their helpers sit under your home folder); if it answers with whole files instead, the router writes them. Until ChatGPT's own check passes, it builds as it did before: it gets the project's files in its prompt, answers with whole files, and the router writes them into its copy.
+
+**What a builder can read.** Claude's commands read nothing in the copies folder but their own copy. ChatGPT's builder is denied the router's history and every other task's copy that exists when its call starts; a copy made after its call started isn't on that call's list (it holds a project's committed files, never a key). ChatGPT's checks, reviews and attacks are denied the whole copies folder but their own copy.
+
+**ChatGPT as a checker.** Once its read-only check passes, ChatGPT's checks, reviews and attacks on a project can read the copy with commands that change nothing, with no network. Until then it judges the change as text.
+
+**When it's on.** The router checks each agent's sandbox on its installed version before the first call that needs it: Claude's on each Claude Code version, ChatGPT's (its build check and its read-only check, one short ChatGPT call each) on each Codex version. Until a check passes, that agent works in text and the card says so ("Built in text: …"). Settings → Commands shows a line for each, for example "Commands: on (Claude Code <version>)" and "ChatGPT's commands: on (Codex <version>)", or why it's off.
+
+**No headless browser yet.** No builder can open a browser to test a page it built: the setting that would let a command run a local server also lets it reach every service on this Mac, so it stays off.
+
+**The sites.** Settings → Commands lists the sites commands may reach, with Add (a plain site name like `pypi.org`, no `https://`, no port or path) and Remove, and each change kept with its time. In Terminal: `sr commands domains [--add <site> | --remove <site>]`.
+
+## Playbooks
+
+**What they're for.** Your own Claude skills, the ones in `~/.claude/skills`, sent to the agents as playbooks: a way of working the builder should follow on one task. (They're called playbooks because the router's "skill" already means the twelve kinds of task Jev sorts.)
+
+**Adding one.** Settings → Playbooks → Add by name, or `sr playbooks add <name>`. The router copies that skill's `SKILL.md` alone (never its other files, which it names) and keeps the copy; Add again to take a newer version. A money skill is never added: every `gmgn-` skill, any skill whose name or description speaks of buying, selling, swapping or wallets, and any whose text mentions wallets or private keys. Words in `never_skill` (this Mac's local settings) are refused too. At most 30,000 characters each.
+
+**Using one.** Type its command in the box, `/<name>` by default (change it on the Playbooks tab), and it becomes a pill above the box; up to 3 per task, and Esc takes the newest off. A project can have playbooks that ride every task of it (on the tab, or `sr playbooks project <project> --set <a,b>`). In Terminal: `--playbook <name>` on `sr route`, `sr relay`, `sr split` and `sr plan`; `--playbook none` drops the project's.
+
+**Who gets it.** Every doer and planner call gets the playbook right after the task; a checker gets it too, with a line that a breach is a note, never a fail. Grok, Jev and a vote never get it, and it's never stored in memory.
+
+## Sub-agents
+
+**What it's for.** A builder may start helpers (sub-agents) that work on parts of a big job side by side, then put their work together. It can be faster on big jobs; it uses more of your plan, since each helper reads and writes on its own. Checks, re-checks, reviews, attacks and plans never use them.
+
+**Off by default.** Settings → Sub-agents has the switch (Off/On) and **Most per call**, the most one builder call may start (3 to begin with, any whole number from 1). A big number can spend a lot of your plan. In Terminal: `sr subagents on`, `sr subagents off`, `sr subagents --max 5`; for one task, `--subagents on` or `--subagents off` on `sr route`, `sr relay` or `sr split` (never on `sr plan` or `sr auto`: an Auto run follows the setting, read at each step). A task keeps the setting it was sent with, and a split's pieces keep the split's.
+
+**Claude only for now.** Only Claude's builder calls on a project in file mode start helpers. ChatGPT's wait for a later brief; Cursor works in text.
+
+**Its own check.** Before the first builder call with helpers on, on each Claude Code version, the router runs Claude's sub-agent check by itself (one short Claude call): a helper must stay in the builder's sandbox with no more tools, and may not start helpers of its own. Until it passes, builders run without helpers and Details says why; the switch still works.
+
+**The limit and its stop.** Claude Code asks nobody before a helper starts, so the router counts them in the call's stream. When one more than the limit starts, the router stops the call: "Stopped: 4 sub-agents, your limit is 3". Its work is lost; **Resume** makes the call again by Claude, once, with the copy put back to before the call, and nothing takes it over. Details reads "Sub-agents: 3 of 3" on each builder call that had them, and "Sub-agents: stopped at the limit (4 of 3)" on one that stopped; the step's pill names them on hover.
+
+**Did it pay off? Not on this test.** Lift brief 3's A/B test (7 Nov) ran an invented 33-file Python app through three tasks (a small feature, a rename through 23 files, a planted bug), two runs with helpers on and two off on each, Sonnet 5.5 building and ChatGPT checking, against a bar fixed before any run (a win: as good, at least 25% faster, at most 1.5 times the tokens). The result: **no clear gain**, 0 of 3 tasks won. With helpers on, Claude started none in all six runs: on jobs this size (8 to 66 seconds of building) it worked alone. Build time was about the same (the feature 20 s on against 21.5 s off; the bug 10 s against 9.5 s) or longer (the rename 48 s against 35.5 s), and tokens the same or higher (the bug 62,000 against 38,000). The switch stays off by default; on a big job, turn it on and watch Details' "Sub-agents: n of m".
+
+## Limits
+
+**Time.** A call that streams (Claude, Cursor) is stopped when nothing new arrives for 10 minutes ("Stuck: no output for 10 minutes"), or after 60 minutes in all. A stuck call is resumed by the same agent, once, with Resume. ChatGPT keeps its fixed clock: its time limit in `config/models.json`. `stuck_minutes` and `call_ceiling_minutes` in the settings change the two numbers.
+
+**Size.** A project's copy holds up to 20,000 files and 1 GB; what the project's `.gitignore` at the task's base commit ignores (a `node_modules` or `.venv` a builder makes) is never part of the change.
+
+**Tests.** The project's test command gets 600 seconds after each build.
+

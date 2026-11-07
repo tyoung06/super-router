@@ -57,20 +57,20 @@ def test_cursor_may_take_the_first_attack_slot_on_a_project_too(conn, project):
     assert json.loads(row["slots"]) == {"build": "claude", "attack": "cursor", "attack2": "chatgpt", "check": "chatgpt"}
 
 
-def test_every_other_cursor_slot_on_a_project_stays_refused_before_any_row(conn, project):
+def test_a_cursor_slot_on_a_project_is_no_longer_refused_for_being_cursors(conn, project):
+    # lift brief 2, row 8 (K4): before, every Cursor slot on a project but redteam's attacks was refused
     code, out, row, *_ = _relay(conn, preset="versus", slots=[("b", "cursor")])
-    assert code == 2 and row is None
-    assert "Refused: --project with cursor in slot b is refused" in out and "redteam's attack or attack2 only" in out
+    assert "--project with cursor in slot b is refused" not in out and "redteam's attack or attack2 only" not in out
 
 
 def test_status_says_which_slots_a_project_refuses_to_which_agent():
     view = status.preset_view(LOADED.presets["redteam"], ROSTER.live)
     refuses = {s["name"]: s["project_refuses"] for s in view["slots"]}
-    assert refuses == {"build": ["cursor"], "attack": [], "attack2": [], "check": ["cursor"]}
+    assert refuses == {"build": [], "attack": [], "attack2": [], "check": []}  # lift brief 2, row 8: none refused
     allowed = {s["name"]: s["allowed"] for s in view["slots"]}
-    assert "cursor" in allowed["attack"] and "cursor" in allowed["attack2"] and "cursor" not in allowed["check"]
+    assert all("cursor" in a for a in allowed.values())
     versus = {s["name"]: s["project_refuses"] for s in status.preset_view(LOADED.presets["versus"], ROSTER.live)["slots"]}
-    assert versus == {"a": ["cursor"], "b": ["cursor"]}
+    assert versus == {"a": [], "b": []}
     assert view["chain"] == "Claude build → ChatGPT attack → Cursor attack → Claude revise → ChatGPT check"
     assert view["description"].startswith("One agent builds, two others attack it on their own")
 

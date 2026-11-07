@@ -17,6 +17,32 @@
     "web_files": "passed",
     "files": "missing"
    },
+   "abilities": {
+    "files_write": {
+     "on": false,
+     "why": "Claude Code 2.1.306's file check hasn't run yet"
+    },
+    "commands": {
+     "on": false,
+     "why": "Claude Code 2.1.306's commands check hasn't run yet"
+    },
+    "search": {
+     "on": true,
+     "why": null
+    },
+    "pages": {
+     "on": false,
+     "why": "Claude Code 2.1.306's page-read check hasn't run yet"
+    },
+    "subagents": {
+     "on": false,
+     "why": "Claude Code 2.1.306's sub-agent check hasn't run yet"
+    },
+    "judge_reads": {
+     "on": false,
+     "why": "Claude Code 2.1.306's file check hasn't run yet"
+    }
+   },
    "calls_this_week": 88,
    "available": true,
    "why": null,
@@ -37,6 +63,32 @@
     "current": "0.162.1",
     "state": "missing"
    },
+   "abilities": {
+    "files_write": {
+     "on": false,
+     "why": "Codex 0.162.1's build check hasn't run yet"
+    },
+    "commands": {
+     "on": false,
+     "why": "Codex 0.162.1's build check hasn't run yet"
+    },
+    "search": {
+     "on": true,
+     "why": null
+    },
+    "pages": {
+     "on": false,
+     "why": "ChatGPT's builders keep the live search Codex gives"
+    },
+    "subagents": {
+     "on": false,
+     "why": "ChatGPT's sub-agents wait for a later brief"
+    },
+    "judge_reads": {
+     "on": false,
+     "why": "Codex 0.162.1's read-only check hasn't run yet"
+    }
+   },
    "calls_this_week": 76,
    "available": false,
    "why": "ChatGPT is signed out (codex login)",
@@ -53,6 +105,7 @@
    "served_model": null,
    "version": null,
    "probe": null,
+   "abilities": null,
    "calls_this_week": 8,
    "available": false,
    "why": "Grok Bot isn't set up: no GROK_WEBHOOK_URL or GROK_WEBHOOK_KEY in .env; no inbox repo in settings",
@@ -72,6 +125,32 @@
     "passed_on": "2026.10.12-a1b2c3d",
     "current": "2026.10.19-6bbf2c4",
     "state": "failed"
+   },
+   "abilities": {
+    "files_write": {
+     "on": false,
+     "why": "a later brief (Cursor's own safety check failed on 2026.10.22 and 2026.11.05)"
+    },
+    "commands": {
+     "on": false,
+     "why": "a later brief (Cursor's own safety check failed on 2026.10.22 and 2026.11.05)"
+    },
+    "search": {
+     "on": false,
+     "why": "a later brief (Cursor's own safety check failed on 2026.10.22 and 2026.11.05)"
+    },
+    "pages": {
+     "on": false,
+     "why": "a later brief (Cursor's own safety check failed on 2026.10.22 and 2026.11.05)"
+    },
+    "subagents": {
+     "on": false,
+     "why": "Cursor works in text"
+    },
+    "judge_reads": {
+     "on": true,
+     "why": null
+    }
    },
    "calls_this_week": 11,
    "available": false,
@@ -96,9 +175,7 @@
      "allowed": [
       "claude"
      ],
-     "project_refuses": [
-      "cursor"
-     ]
+     "project_refuses": []
     },
     {
      "name": "build",
@@ -106,9 +183,7 @@
      "allowed": [
       "claude"
      ],
-     "project_refuses": [
-      "cursor"
-     ]
+     "project_refuses": []
     },
     {
      "name": "check",
@@ -116,16 +191,14 @@
      "allowed": [
       "claude"
      ],
-     "project_refuses": [
-      "cursor"
-     ]
+     "project_refuses": []
     }
    ],
    "project": true,
-   "project_refuses": [
-    "cursor"
+   "project_refuses": [],
+   "file_mode_refuses": [
+    "grok"
    ],
-   "file_mode_refuses": [],
    "ready": false,
    "why": "research-build can't run now: slot check (ChatGPT): ChatGPT is signed out (codex login); no other agent can check there (Claude is in slot build)",
    "filled": []
@@ -145,9 +218,7 @@
      "allowed": [
       "claude"
      ],
-     "project_refuses": [
-      "cursor"
-     ]
+     "project_refuses": []
     },
     {
      "name": "partner",
@@ -155,16 +226,14 @@
      "allowed": [
       "claude"
      ],
-     "project_refuses": [
-      "cursor"
-     ]
+     "project_refuses": []
     }
    ],
    "project": true,
-   "project_refuses": [
-    "cursor"
+   "project_refuses": [],
+   "file_mode_refuses": [
+    "grok"
    ],
-   "file_mode_refuses": [],
    "ready": false,
    "why": "collab can't run now: slot partner (ChatGPT): ChatGPT is signed out (codex login); no other agent can amend the plan there (Claude is in slot lead)",
    "filled": []
@@ -184,9 +253,7 @@
      "allowed": [
       "claude"
      ],
-     "project_refuses": [
-      "cursor"
-     ]
+     "project_refuses": []
     },
     {
      "name": "b",
@@ -194,15 +261,11 @@
      "allowed": [
       "claude"
      ],
-     "project_refuses": [
-      "cursor"
-     ]
+     "project_refuses": []
     }
    ],
    "project": true,
-   "project_refuses": [
-    "cursor"
-   ],
+   "project_refuses": [],
    "file_mode_refuses": [
     "grok"
    ],
@@ -226,9 +289,7 @@
      "allowed": [
       "claude"
      ],
-     "project_refuses": [
-      "cursor"
-     ]
+     "project_refuses": []
     },
     {
      "name": "attack",
@@ -252,16 +313,14 @@
      "allowed": [
       "claude"
      ],
-     "project_refuses": [
-      "cursor"
-     ]
+     "project_refuses": []
     }
    ],
    "project": true,
-   "project_refuses": [
-    "cursor"
+   "project_refuses": [],
+   "file_mode_refuses": [
+    "grok"
    ],
-   "file_mode_refuses": [],
    "ready": false,
    "why": "redteam can't run now: slot attack (ChatGPT): ChatGPT is signed out (codex login); no other agent can attack there (Claude is in slot build)",
    "filled": []
@@ -282,9 +341,7 @@
      "allowed": [
       "claude"
      ],
-     "project_refuses": [
-      "cursor"
-     ]
+     "project_refuses": []
     },
     {
      "name": "b",
@@ -292,9 +349,7 @@
      "allowed": [
       "claude"
      ],
-     "project_refuses": [
-      "cursor"
-     ]
+     "project_refuses": []
     },
     {
      "name": "c",
@@ -302,15 +357,11 @@
      "allowed": [
       "claude"
      ],
-     "project_refuses": [
-      "cursor"
-     ]
+     "project_refuses": []
     }
    ],
    "project": true,
-   "project_refuses": [
-    "cursor"
-   ],
+   "project_refuses": [],
    "file_mode_refuses": [],
    "ready": false,
    "why": "vote can't run now: slot b (ChatGPT): ChatGPT is signed out (codex login); no other agent can vote there (Claude is in slot a)",
@@ -630,6 +681,11 @@
      "help": "attach a file (up to 4; png, jpg, jpeg, webp, gif, pdf, mp4, mov; 50 MB each; one video). Copies go to Claude or ChatGPT only, never to Grok"
     },
     {
+     "name": "--connector",
+     "kind": "option",
+     "help": "a connector this task may read from, before its build (the connector brief); more than one allowed"
+    },
+    {
      "name": "--web",
      "kind": "flag",
      "help": "let Claude and ChatGPT search the web on this task's calls with files too: say the files are not private (rules v2.22); without files it changes nothing"
@@ -665,6 +721,11 @@
      "help": "build from an earlier task's delivered result (its # or task_id; once): it goes to every call as data (brief 33)"
     },
     {
+     "name": "--subagents",
+     "kind": "option",
+     "help": "Claude's builders' sub-agents for this task (lift brief 3; route, relay and split)"
+    },
+    {
      "name": "--no-files",
      "kind": "flag",
      "help": "with --project: run handoff only, no copy of the project; the doer answers in text (brief 33.2; the page's Draft it uses it)"
@@ -678,6 +739,11 @@
      "name": "--step",
      "kind": "option",
      "help": "with --project: the task is step K of the project's plan (its plan task's # or id, a colon, the step); brief 33.1"
+    },
+    {
+     "name": "--playbook",
+     "kind": "option",
+     "help": "a playbook for this task (lift brief 1): repeatable, at most 3 with the project's defaults; none drops the defaults"
     },
     {
      "name": "--model",
@@ -733,9 +799,19 @@
      "help": null
     },
     {
+     "name": "--connector",
+     "kind": "option",
+     "help": "a connector this task may read from, before its first stage (the connector brief)"
+    },
+    {
      "name": "--web",
      "kind": "flag",
      "help": "--web is for a routed task with files"
+    },
+    {
+     "name": "--subagents",
+     "kind": "option",
+     "help": "Claude's builders' sub-agents for this task (lift brief 3; route, relay and split)"
     },
     {
      "name": "--no-files",
@@ -766,6 +842,11 @@
      "name": "--step",
      "kind": "option",
      "help": "with --project: the task is step K of the project's plan (brief 33.1)"
+    },
+    {
+     "name": "--playbook",
+     "kind": "option",
+     "help": "a playbook for this task (lift brief 1): repeatable, at most 3 with the project's defaults; none drops the defaults"
     },
     {
      "name": "--model",
@@ -825,9 +906,19 @@
      "help": null
     },
     {
+     "name": "--connector",
+     "kind": "option",
+     "help": "--connector is for sr route and sr relay"
+    },
+    {
      "name": "--web",
      "kind": "flag",
      "help": "--web is for a routed task with files"
+    },
+    {
+     "name": "--subagents",
+     "kind": "option",
+     "help": "Claude's builders' sub-agents for this task (lift brief 3; route, relay and split)"
     },
     {
      "name": "--no-files",
@@ -883,6 +974,11 @@
      "name": "--skill",
      "kind": "option",
      "help": "with --go --answer y: the skill for piece K when Jev was under the floor on it"
+    },
+    {
+     "name": "--playbook",
+     "kind": "option",
+     "help": "a playbook for this task (lift brief 1): repeatable, at most 3 with the project's defaults; none drops the defaults"
     },
     {
      "name": "--model",
@@ -950,6 +1046,16 @@
      "name": "--web",
      "kind": "flag",
      "help": "not allowed on a plan (refused with the reason)"
+    },
+    {
+     "name": "--connector",
+     "kind": "option",
+     "help": "--connector is for sr route and sr relay"
+    },
+    {
+     "name": "--subagents",
+     "kind": "option",
+     "help": "Claude's builders' sub-agents for this task (lift brief 3; route, relay and split)"
     },
     {
      "name": "--no-files",
@@ -1025,6 +1131,11 @@
      "name": "--drop",
      "kind": "flag",
      "help": "with --edit: drop the step from the plan"
+    },
+    {
+     "name": "--playbook",
+     "kind": "option",
+     "help": "a playbook for this task (lift brief 1): repeatable, at most 3 with the project's defaults; none drops the defaults"
     },
     {
      "name": "--model",
@@ -1416,6 +1527,87 @@
      "name": "--json",
      "kind": "flag",
      "help": "answer with one JSON object (task_id, n, status, waiting_on, outcome, reason_code, exit, message): on stdout, or on stderr when refused or failed; asks nothing and waits for nothing"
+    },
+    {
+     "name": "--yes",
+     "kind": "flag",
+     "help": "rebuild only: answer its y/N with yes (2.60)"
+    }
+   ]
+  },
+  {
+   "name": "playbooks",
+   "help": "the owner's own skills as playbooks (lift brief 1): sr playbooks; add <name>; remove <name>; command <name> --set /<word>; project <project> --set <a,b> | --clear",
+   "arguments": [
+    {
+     "name": "words",
+     "kind": "positional",
+     "nargs": "*",
+     "help": "add | remove | command | project, then a name"
+    },
+    {
+     "name": "--set",
+     "kind": "option",
+     "help": "command: /<word>; project: a,b"
+    },
+    {
+     "name": "--clear",
+     "kind": "flag",
+     "help": "project: no defaults"
+    },
+    {
+     "name": "--json",
+     "kind": "flag",
+     "help": "answer with one JSON object (task_id, n, status, waiting_on, outcome, reason_code, exit, message): on stdout, or on stderr when refused or failed; asks nothing and waits for nothing"
+    }
+   ]
+  },
+  {
+   "name": "subagents",
+   "help": "Claude's builders' sub-agents (lift brief 3): sr subagents [on|off] [--max <n>]",
+   "arguments": [
+    {
+     "name": "words",
+     "kind": "positional",
+     "nargs": "*",
+     "help": "on | off"
+    },
+    {
+     "name": "--max",
+     "kind": "option",
+     "help": "the most one builder call may start (from 1)"
+    },
+    {
+     "name": "--json",
+     "kind": "flag",
+     "help": "answer with one JSON object (task_id, n, status, waiting_on, outcome, reason_code, exit, message): on stdout, or on stderr when refused or failed; asks nothing and waits for nothing"
+    }
+   ]
+  },
+  {
+   "name": "commands",
+   "help": "the sites builders' commands may reach (lift brief 1): sr commands domains [--add <host> | --remove <host>]",
+   "arguments": [
+    {
+     "name": "words",
+     "kind": "positional",
+     "nargs": "*",
+     "help": "domains"
+    },
+    {
+     "name": "--add",
+     "kind": "option",
+     "help": "put a plain site name on the list"
+    },
+    {
+     "name": "--remove",
+     "kind": "option",
+     "help": "take a site off the list"
+    },
+    {
+     "name": "--json",
+     "kind": "flag",
+     "help": "answer with one JSON object (task_id, n, status, waiting_on, outcome, reason_code, exit, message): on stdout, or on stderr when refused or failed; asks nothing and waits for nothing"
     }
    ]
   },
@@ -1494,6 +1686,11 @@
      "help": "the hash `sr notes` gave: a file changed since is refused"
     },
     {
+     "name": "--piece",
+     "kind": "option",
+     "help": "one piece: all_agents, claude, chatgpt, cursor, grok, planner or judges (lift brief 1); save needs it"
+    },
+    {
      "name": "--json",
      "kind": "flag",
      "help": "answer with one JSON object (task_id, n, status, waiting_on, outcome, reason_code, exit, message): on stdout, or on stderr when refused or failed; asks nothing and waits for nothing; `sr notes --json` prints the notes as JSON"
@@ -1509,6 +1706,11 @@
      "kind": "positional",
      "nargs": "*",
      "help": "the project"
+    },
+    {
+     "name": "--subagents",
+     "kind": "option",
+     "help": "refused: Auto follows the setting (lift brief 3)"
     },
     {
      "name": "--on",
@@ -1529,6 +1731,11 @@
      "name": "--dry-run",
      "kind": "flag",
      "help": "with --on: what the run would cover, nothing written"
+    },
+    {
+     "name": "--connector",
+     "kind": "option",
+     "help": "--connector is for sr route and sr relay"
     },
     {
      "name": "--source",
@@ -1591,6 +1798,58 @@
      "name": "--json",
      "kind": "flag",
      "help": "answer with one JSON object (task_id, n, status, waiting_on, outcome, reason_code, exit, message): on stdout, or on stderr when refused or failed; asks nothing and waits for nothing; `sr models --json` prints the defaults as JSON"
+    }
+   ]
+  },
+  {
+   "name": "connectors",
+   "help": "this Mac's connectors (the connector brief): sr connectors lists them; add <name> <url> [--key-name <NAME>] (the key on stdin); tools <name> --allow <tool>=read|write | --off <tool>; auto <name> <tool> --pin <arg>=<value>… (Terminal only); remove <name>",
+   "arguments": [
+    {
+     "name": "words",
+     "kind": "positional",
+     "nargs": "*",
+     "help": "add | tools | auto | remove, and their names"
+    },
+    {
+     "name": "--key-name",
+     "kind": "option",
+     "help": "with add: the name the key goes under in .env"
+    },
+    {
+     "name": "--allow",
+     "kind": "option",
+     "help": "with tools: read or write"
+    },
+    {
+     "name": "--off",
+     "kind": "option",
+     "help": "with tools: switch a tool off"
+    },
+    {
+     "name": "--pin",
+     "kind": "option",
+     "help": "with auto: a pinned argument"
+    },
+    {
+     "name": "--run",
+     "kind": "option",
+     "help": "with write <task>: make waiting write k"
+    },
+    {
+     "name": "--skip",
+     "kind": "option",
+     "help": "with write <task>: skip waiting write k"
+    },
+    {
+     "name": "--source",
+     "kind": "option",
+     "help": null
+    },
+    {
+     "name": "--json",
+     "kind": "flag",
+     "help": "answer with one JSON object (task_id, n, status, waiting_on, outcome, reason_code, exit, message): on stdout, or on stderr when refused or failed; asks nothing and waits for nothing; adds `connectors`, the list"
     }
    ]
   },
@@ -1689,7 +1948,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is returned; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is returned; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -1706,8 +1965,8 @@
    "no_split": null,
    "piece_of": null,
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-092100-0005/router-notes.md"
    },
    "spec": null,
@@ -1729,7 +1988,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-093600-0008",
@@ -1805,7 +2067,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is returned; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is returned; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -1822,8 +2084,8 @@
    "no_split": null,
    "piece_of": null,
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-093600-0008/router-notes.md"
    },
    "spec": null,
@@ -1845,7 +2107,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-101100-000d",
@@ -1917,7 +2182,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is returned; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is returned; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -1934,8 +2199,8 @@
    "no_split": null,
    "piece_of": null,
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-101100-000d/router-notes.md"
    },
    "spec": null,
@@ -1957,7 +2222,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-101600-0010",
@@ -2029,7 +2297,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is returned; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is returned; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -2046,8 +2314,8 @@
    "no_split": null,
    "piece_of": null,
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-101600-0010/router-notes.md"
    },
    "spec": null,
@@ -2069,7 +2337,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-102100-0013",
@@ -2125,7 +2396,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is returned; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is returned; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -2142,8 +2413,8 @@
    "no_split": null,
    "piece_of": null,
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-102100-0013/router-notes.md"
    },
    "spec": null,
@@ -2165,7 +2436,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112400-0020",
@@ -2221,7 +2495,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is returned; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is returned; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -2238,8 +2512,8 @@
    "no_split": null,
    "piece_of": null,
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-112400-0020/router-notes.md"
    },
    "spec": null,
@@ -2261,7 +2535,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112500-0023",
@@ -2317,7 +2594,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -2372,8 +2649,8 @@
    "no_split": null,
    "piece_of": null,
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-112500-0023/router-notes.md"
    },
    "spec": null,
@@ -2395,7 +2672,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112506-0024",
@@ -2467,7 +2747,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is returned; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is returned; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -2484,8 +2764,8 @@
    "no_split": null,
    "piece_of": null,
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-112506-0024/router-notes.md"
    },
    "spec": null,
@@ -2507,7 +2787,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112512-0028",
@@ -2579,7 +2862,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is returned; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is returned; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -2596,8 +2879,8 @@
    "no_split": null,
    "piece_of": null,
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-112512-0028/router-notes.md"
    },
    "spec": null,
@@ -2619,7 +2902,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112524-002a",
@@ -2699,7 +2985,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is returned; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is returned; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -2721,8 +3007,8 @@
     "team": "versus"
    },
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-112512-0028/router-notes.md"
    },
    "spec": null,
@@ -2744,7 +3030,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112530-002b",
@@ -2816,7 +3105,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -2877,8 +3166,8 @@
    "no_split": null,
    "piece_of": null,
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-112530-002b/router-notes.md"
    },
    "spec": null,
@@ -2900,7 +3189,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112552-0032",
@@ -2980,7 +3272,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is returned; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is returned; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -3083,8 +3375,8 @@
    "no_split": null,
    "piece_of": null,
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-112552-0032/router-notes.md"
    },
    "spec": null,
@@ -3106,7 +3398,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112624-0039",
@@ -3193,7 +3488,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -3364,7 +3659,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112654-0040",
@@ -3451,7 +3749,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -3647,7 +3945,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112706-0042",
@@ -3855,7 +4156,10 @@
     "tests": "No tests ran: no test command",
     "spec_hash": null,
     "ways": null
-   }
+   },
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112715-0045",
@@ -4019,7 +4323,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112724-0048",
@@ -4072,7 +4379,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is returned; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is returned; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -4208,7 +4515,10 @@
     "tests": "No tests ran: no test command",
     "spec_hash": null,
     "ways": null
-   }
+   },
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112739-004c",
@@ -4261,7 +4571,7 @@
     "substitute": null,
     "agent": null,
     "checker": null,
-    "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+    "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
    },
    "pid": null,
    "run_started_at": null,
@@ -4395,7 +4705,10 @@
     "tests": "Tests: `python3 -m unittest` · 3 runs across 2 steps, all passing at the end (step 2 fixed once)",
     "spec_hash": null,
     "ways": null
-   }
+   },
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-112700-004f",
@@ -4471,8 +4784,8 @@
    "no_split": null,
    "piece_of": null,
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-112700-004f/router-notes.md"
    },
    "spec": null,
@@ -4494,7 +4807,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "task_id": "sr-20261019-113300-0050",
@@ -4570,8 +4886,8 @@
    "no_split": null,
    "piece_of": null,
    "router_notes": {
-    "hash": "8b61a57199701a87",
-    "chars": 330,
+    "hash": "bd85c712a264ce2e",
+    "chars": 399,
     "file": "tasks/sr-20261019-113300-0050/router-notes.md"
    },
    "spec": null,
@@ -4593,7 +4909,10 @@
    "one_step": null,
    "questions": null,
    "models": null,
-   "auto": null
+   "auto": null,
+   "connectors": null,
+   "instructions": null,
+   "playbooks": null
   }
  ],
  "running": [],
@@ -5346,6 +5665,37 @@
   "installed": true,
   "version": "2.50.1"
  },
+ "connectors": {
+  "list": [],
+  "problem": null
+ },
+ "playbooks": {
+  "list": [],
+  "projects": {}
+ },
+ "command_domains": {
+  "list": [
+   "registry.npmjs.org",
+   "pypi.org",
+   "files.pythonhosted.org"
+  ],
+  "changes": []
+ },
+ "codex_features": {
+  "unknown": [],
+  "read": false
+ },
+ "copies": {
+  "root": "/srv/garden-shed/super-router",
+  "ok": true,
+  "why": null
+ },
+ "subagents": {
+  "setting": "off",
+  "max": 3,
+  "ready": false,
+  "why": "Claude Code 2.1.306's sub-agent check hasn't run yet"
+ },
  "test_sandbox": {
   "available": true,
   "why": null
@@ -5361,16 +5711,77 @@
    "chatgpt": 49,
    "grok": 50,
    "cursor": 25,
-   "planner": 48
+   "planner": 48,
+   "judges": 57
   },
-  "total": 330,
-  "max": 6000,
+  "total": 399,
+  "max": 8000,
+  "pieces": [
+   {
+    "key": "all_agents",
+    "title": "All agents",
+    "file": "all-agents.md",
+    "chars": 58,
+    "max": 8000,
+    "hash": "ffb3f67acd5d4662"
+   },
+   {
+    "key": "claude",
+    "title": "Claude",
+    "file": "claude.md",
+    "chars": 25,
+    "max": 8000,
+    "hash": "b203c9dff937e4d2"
+   },
+   {
+    "key": "chatgpt",
+    "title": "ChatGPT",
+    "file": "chatgpt.md",
+    "chars": 49,
+    "max": 8000,
+    "hash": "c458bd8afe26231f"
+   },
+   {
+    "key": "grok",
+    "title": "Grok",
+    "file": "grok.md",
+    "chars": 50,
+    "max": 8000,
+    "hash": "5e161ad6b6ae27f1"
+   },
+   {
+    "key": "cursor",
+    "title": "Cursor",
+    "file": "cursor.md",
+    "chars": 25,
+    "max": 8000,
+    "hash": "c0e7dbee8086c7a4"
+   },
+   {
+    "key": "planner",
+    "title": "Planner",
+    "file": "planner.md",
+    "chars": 48,
+    "max": 8000,
+    "hash": "8b46c4893506eacd"
+   },
+   {
+    "key": "judges",
+    "title": "Judges",
+    "file": "judges.md",
+    "chars": 57,
+    "max": 8000,
+    "hash": "17e7710c297869ac"
+   }
+  ],
   "grok": {
    "share": 108,
    "limit": 3662,
-   "line": "Grok gets these only on a call they fit."
+   "line": "Grok gets these only on a call they fit.",
+   "warning": null
   },
-  "hash": "8b61a57199701a87",
+  "imported_at": null,
+  "hash": "bd85c712a264ce2e",
   "default": false
  },
  "models": {
@@ -6834,6 +7245,6 @@
  "projects_root": "~/Projects",
  "report_path": "~/Downloads/claude-code-report.md",
  "version": "2.55",
- "log_version": 21,
+ "log_version": 24,
  "api_version": 1
 }

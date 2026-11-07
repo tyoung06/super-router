@@ -307,3 +307,66 @@ def test_a_venv_first_word_runs_the_projects_environment_read_only(sandbox, tmp_
 def test_a_missing_sandbox_is_said(monkeypatch):
     monkeypatch.setattr(testrun, "SANDBOX_EXEC", "/nonexistent/sandbox-exec")
     assert testrun.available() is False
+
+
+# ---------- lift brief 1, L1 (the owner's option A, 6 Nov): the copy's own environment ----------
+
+def test_the_copys_own_environment_is_named_only_when_it_is_a_real_folder_holding_the_program(tmp_path):
+    copy = tmp_path / "copy"
+    (copy / ".venv" / "bin").mkdir(parents=True)
+    (copy / ".venv" / "bin" / "python").write_text("")
+    assert testrun.own_env([".venv/bin/python", "-m", "pytest"], copy) == copy / ".venv"
+    assert testrun.own_env(["venv/bin/python"], copy) is None            # the copy holds no venv/
+    assert testrun.own_env(["python3", "-m", "pytest"], copy) is None    # not an environment word
+    assert testrun.own_env([".venv/bin/pytest"], copy) is None           # not a file there
+    assert testrun.own_env([".venv/../../outside"], copy) is None
+    linked = tmp_path / "linked"
+    linked.mkdir()
+    (linked / ".venv").symlink_to(copy / ".venv")
+    assert testrun.own_env([".venv/bin/python"], linked) is None         # a link is never the copy's own
+
+
+@needs_sandbox
+def test_a_venv_first_word_runs_the_copys_own_environment_when_the_copy_holds_one(sandbox, tmp_path):
+    home = tmp_path / "home"
+    proj = home / "proj"
+    proj.mkdir(parents=True)
+    venv.create(proj / ".venv", with_pip=False)
+    folder = project(tmp_path, {"test_own.py": """
+        import sys, unittest
+
+        class Own(unittest.TestCase):
+            def test_prefix_is_the_throwaways(self):
+                self.assertIn("/project/.venv", sys.prefix)
+
+            def test_the_builders_package_imports(self):
+                import builders_pkg
+                self.assertEqual(builders_pkg.WORD, "installed")
+        """})
+    venv.create(folder / ".venv", with_pip=False)
+    site = next((folder / ".venv" / "lib").glob("python*/site-packages"))
+    (site / "builders_pkg.py").write_text('WORD = "installed"\n')
+    before = digest(folder)
+    result = run(folder, [".venv/bin/python", "-m", "unittest", "-v"], tmp_path, home=home, project_folder=proj)
+    assert (result.exit, result.outcome) == (0, "passed"), result.output
+    assert digest(folder) == before
+
+
+@needs_sandbox
+def test_a_copy_whose_venv_is_a_link_runs_the_projects_environment_as_before(sandbox, tmp_path):
+    home = tmp_path / "home"
+    proj = home / "proj"
+    proj.mkdir(parents=True)
+    venv.create(proj / ".venv", with_pip=False)
+    other = tmp_path / "other"
+    venv.create(other / ".venv", with_pip=False)
+    folder = project(tmp_path, {"test_link.py": f"""
+        import sys, unittest
+
+        class Link(unittest.TestCase):
+            def test_prefix_is_the_projects(self):
+                self.assertEqual(sys.prefix, {str((proj / '.venv').resolve())!r})
+        """})
+    (folder / ".venv").symlink_to(other / ".venv")
+    result = run(folder, [".venv/bin/python", "-m", "unittest", "-v"], tmp_path, home=home, project_folder=proj)
+    assert (result.exit, result.outcome) == (0, "passed"), result.output

@@ -10,6 +10,7 @@ import argparse
 import contextlib
 import dataclasses
 import functools
+import json
 import os
 import re
 import shlex
@@ -29,7 +30,7 @@ import requests
 from dotenv import dotenv_values
 
 from router import availability, cardline, chatgpt_worker, checking, claude_probe, claude_worker, codex_probe, context, cursor_probe, cursor_worker, drop, fallback, copies, filecalls, filemode, files_probe, fromblock, gitops, grok, ideas, ids, inbox, jev, jsonview, landing, locks, log, media, memory, memory_auto, memory_server, online, page, plan_limit, plansection, presets, probes, projgit, projects, receipt, relay, resume, rounds, routing, runs, safety, search, settings, split, state, status, suggest, takeover, teams, testrun, web_files_probe, whatnow
-from router import auto, fileview, intake, models, nextsteps, notes, projnotes, projrun, projsecrets, projspec, projtest, splitview, versusfiles
+from router import auto, callrun, codex_build_probe, codex_judge_probe, commandlog, commands_probe, connectors, subagents_probe, instructions, pages_probe, playbooks, roles, sandbox_settings, connread, fileview, intake, models, nextsteps, notes, projnotes, projrun, projsecrets, projspec, projtest, splitview, toolplan, versusfiles
 from router import spec as spec_mod  # noqa: E402 (brief 33.2): the project's SPEC.md
 from router.roster import RosterError, load_roster
 
@@ -182,8 +183,8 @@ _cursor_length_refusal = intake.cursor_length_refusal
 
 def _file_mode_start(conn, task_id, project, agent, files_ready, out, *, read_only=False):
     """Brief 28 (decision 1): whether a --project task works on a copy of the project, decided at intake once the doer is
-    known. Claude's file check is asked (and run once, under the probe lock) only when Claude builds and every other
-    condition holds. On: the copy is made and one line says so. Off: the record names why (the card's line); Terminal
+    known. Claude's file check is asked (and run once, under the probe lock) only when a copy agent builds (Claude, or ChatGPT
+    since lift brief 2: Claude still checks its change in the copy) and every other condition holds. On: the copy is made and one line says so. Off: the record names why (the card's line); Terminal
     prints nothing more, so a project without git reads as before. Brief 33.2 fix 1: `read_only` (`--no-files`), the copy
     Claude reads and never writes; without it, handoff only with the reason."""
     folder = projects.folder_of(project)
@@ -191,7 +192,7 @@ def _file_mode_start(conn, task_id, project, agent, files_ready, out, *, read_on
         if read_only:
             log.set_project_files(conn, task_id, {"mode": "off", "state": "none", "copy": False, "why": spec_mod.TEXT_ONLY})
         return None
-    ready = files_ready if agent == "claude" else (lambda: (True, None))
+    ready = files_ready if agent in filecalls.COPY_AGENTS else (lambda: (True, None))  # lift brief 2: ChatGPT's too
     ready = ready or (lambda: (False, "Claude's file check can't be run by this command"))
     found = filecalls.start(conn, task_id, project, filemode.decide(folder, files_ready=ready), agent, read_only=read_only)
     if found.get("mode") == "on":
@@ -235,6 +236,9 @@ def _project_entry(conn, task_id, out, *, force=False):
     if found is None:
         return
     entry, kind = found
+    drafts = connread.states_line(log.connector_calls_for(conn, task_id)) if kind == "entry" else None
+    if drafts:  # lift brief 1, rider 26: the writes' states on the entry, "Drafts: 2 made, 1 refused"
+        entry = f"{entry}\n{drafts}"
     folder = projects.folder_of(name)
     if folder is None:
         out(f"No handoff entry for #{row['n']}: project {name} is no longer registered.")
@@ -295,7 +299,8 @@ RECALL_REDO_LINE_OFF = ("Its first call ran without the memory block, so this on
 def _recall_redo_line():
     """Brief 23 (decision 5, the owner's change 1): the redo line by the memory setting (`off` never starts the store)."""
     return RECALL_REDO_LINE_OFF if settings.memory_mode() == "off" else RECALL_REDO_LINE
-_CALL_WORDS = {"do": "first call", "check": "check", "fix": "fix round", "recheck": "re-check"}
+_CALL_WORDS = {"do": "first call", "check": "check", "fix": "fix round", "recheck": "re-check",
+               "tools": "connector plan call"}  # the connector brief (row 5)
 
 
 def _recall_memory_problem(task, mem, hindsight, reuse):
@@ -342,7 +347,7 @@ def _notes_at_intake(config, out):
     """Brief 30 (decision 4): the router notes read and checked once, at intake, before Jev and before any row. The
     Parsed notes, or None when they are invalid: the task is refused with nothing written, naming the problem's line
     (never its text) and where to fix it (`notes_invalid`, or `notes_key` for a key or a `.env` value)."""
-    found = notes.read(_secrets(config))
+    found = notes.read(_secrets(config), lock_folder=DB_PATH.parent / runs.FOLDER_NAME)
     if found.problem is None:
         return found
     receipt.mark(out, code=found.code)
@@ -366,6 +371,159 @@ def _spec_at_intake(project, config, out):
         receipt.mark(out, code=e.code)
         out(f"Refused: SPEC.md can't go with this task: {safety.one_line(e)}. Nothing was logged or sent.")
         return False
+
+
+PLAYBOOK_FLAGS = ()  # lift brief 1, row 10: main sets the task's --playbook names; () in tests and reads
+SUBAGENTS_FLAG = None  # lift brief 3, row 4: main sets the task's --subagents on|off; None reads the setting
+
+
+def _subagents_snapshot():
+    """Lift brief 3, row 4: the task's sub-agent snapshot at intake ({on, max, source}): `--subagents` when given (source
+    `task`), else the setting (`setting`); the max is always the setting's. A split's pieces and join keep the split's;
+    an Auto step's own intake reads the setting (Auto follows it); a resume or takeover uses the task's."""
+    on, _problem = settings.subagents()
+    most, _bad = settings.subagents_max()
+    if SUBAGENTS_FLAG in ("on", "off"):
+        return {"on": SUBAGENTS_FLAG == "on", "max": most, "source": "task"}
+    return {"on": on, "max": most, "source": "setting"}
+
+
+def _subagents_view():
+    """`sr subagents`' `subagents {setting, max, ready, why}`, as status gives it (`status.subagents_view`)."""
+    return status.subagents_view(PROBE_STATE, _installed_versions())
+
+
+def cmd_subagents(words, *, max_value=None, out=print):
+    """`sr subagents [on|off] [--max <n>] [--json]` (lift brief 3, row 4; rules 2.62, Sub-agents): writes `subagents` and
+    `subagents_max` in this Mac's local settings as `sr memory on|off` writes `memory` (the other keys, their order and
+    the file's mode kept; a missing file made 0600; a temp file and `os.replace`). Exit 0 with the eight keys and
+    `subagents {setting, max, ready, why}`, or 2 refused with nothing written: `usage` (a word but on or off, or a max
+    that isn't a whole number from 1) or `setup` (the file isn't a JSON object)."""
+    if len(words) > 1 or (words and words[0] not in ("on", "off")):
+        receipt.mark(out, code="usage")
+        out("Usage: sr subagents [on|off] [--max <n>] [--json]")
+        return 2
+    keys = {}
+    if words:
+        keys[settings.SUBAGENTS_KEY] = words[0]
+    if max_value is not None:
+        text = str(max_value).strip()
+        if not text.isdigit() or int(text) < 1:
+            receipt.mark(out, code="usage")
+            out("Refused: --max is a whole number from 1. Nothing was written.")
+            return 2
+        keys[settings.SUBAGENTS_MAX_KEY] = int(text)
+    if keys:
+        try:
+            settings.set_local_keys(keys)
+        except settings.SettingsError as e:
+            receipt.mark(out, code="setup")
+            out(f"Refused: {e}. Nothing was written.")
+            return 2
+    view = _subagents_view()
+    receipt.attach(out, subagents=view)
+    out(f"Sub-agents: {view['setting']}, at most {view['max']} per call (Claude only for now)"
+        + ("" if view["ready"] else f"; {view['why']}"))
+    return 0
+
+
+def cmd_playbooks(words, *, set_value=None, clear=False, secrets=(), out=print):
+    """`sr playbooks [--json]` lists them; `add <name>`, `remove <name>`, `command <name> --set /<word>`, `project
+    <project> --set <a,b> | --clear` (lift brief 1, row 10). Exit 0, or 2 refused with nothing written
+    (`playbook_refused`, or `usage`)."""
+    words = list(words or [])
+    try:
+        if not words:
+            found = playbooks.listing()
+            receipt.attach(out, playbooks=found, projects=playbooks.projects())
+            if not found:
+                out("No playbooks yet: sr playbooks add <name> (a skill in ~/.claude/skills).")
+            for p in found:
+                left = f", left out: {', '.join(p['left_out'])}" if p.get("left_out") else ""
+                out(f"{p['name']}  {p['command']}  {p['chars']:,} characters  {p['sha256'][:12]}  added {p['added_at']}{left}")
+            for project, names in sorted(playbooks.projects().items()):
+                out(f"Project {project}: {', '.join(names)}")
+            return 0
+        verb, rest = words[0], words[1:]
+        if verb == "add" and len(rest) == 1:
+            record = playbooks.add(rest[0], secrets=secrets)
+            receipt.attach(out, playbook={"name": rest[0], **record})
+            out(f"Added playbook {rest[0]} ({record['chars']:,} characters), command {record['command']}"
+                + (f"; left out: {', '.join(record['left_out'])}" if record["left_out"] else "") + ".")
+            return 0
+        if verb == "remove" and len(rest) == 1:
+            playbooks.remove(rest[0])
+            out(f"Removed playbook {rest[0]}.")
+            return 0
+        if verb == "command" and len(rest) == 1 and set_value is not None:
+            playbooks.set_command(rest[0], set_value)
+            out(f"Playbook {rest[0]}'s command is {set_value}.")
+            return 0
+        if verb == "project" and len(rest) == 1 and (set_value is not None) != clear:
+            names = [] if clear else [n.strip() for n in set_value.split(",") if n.strip()]
+            playbooks.set_project(rest[0], names)
+            out(f"Project {rest[0]}'s playbooks: {', '.join(names) if names else 'none'}.")
+            return 0
+    except playbooks.Refused as e:
+        receipt.mark(out, code=e.code, command=True)
+        out(f"Refused: {safety.one_line(e)}. Nothing was written.")
+        return 2
+    receipt.mark(out, code="usage", command=True)
+    out("Usage: sr playbooks [add <name> | remove <name> | command <name> --set /<word> | project <project> "
+        "--set <a,b> | --clear] [--json]")
+    return 2
+
+
+def _playbooks_at_intake(project, out):
+    """Lift brief 1, row 10: the task's playbooks (its --playbook names with the project's defaults), checked at intake
+    before Jev: [Playbook], or False once refused with nothing written."""
+    try:
+        return playbooks.for_task(PLAYBOOK_FLAGS, project=project)
+    except playbooks.Refused as e:
+        receipt.mark(out, code=e.code)
+        out(f"Refused: {safety.one_line(e)}. Nothing was logged or sent.")
+        return False
+
+
+def _keep_playbooks(conn, task_id, found, out):
+    if not found:
+        return
+    try:
+        record = playbooks.keep_copy(rounds.log_folder(conn), task_id, found)
+    except OSError as e:
+        out(f"The playbooks could not be kept with {task_id} ({type(e).__name__}); its calls go without them.")
+        return
+    log.set_task_playbooks(conn, task_id, record)
+
+
+def _instructions_at_intake(project, config, out):
+    """Lift brief 1, row 9: the project's CLAUDE.md and AGENTS.md read once at intake ([File], [] for neither, None with no
+    project), or False once refused (`instructions_refused`, nothing written, the file and line named, never quoted)."""
+    if project is None:
+        return None
+    folder = projects.folder_of(project)
+    if folder is None:
+        return None
+    git_mode = gitops.installed() and (Path(folder) / ".git").exists()
+    try:
+        return instructions.read_for_task(folder, git_mode=git_mode, secrets=_secrets(config))
+    except instructions.Refused as e:
+        receipt.mark(out, code=e.code)
+        out(f"Refused: the project's {safety.one_line(e)}; it can't go with this task. Nothing was logged or sent.")
+        return False
+
+
+def _keep_instructions(conn, task_id, found, out):
+    """Lift brief 1, row 9: the files kept with the task (`tasks/<id>/instructions/`) and recorded on its row."""
+    if not found:
+        return
+    try:
+        record = instructions.keep_copy(rounds.log_folder(conn), task_id, found)
+    except OSError as e:
+        out(f"The project's CLAUDE.md/AGENTS.md could not be kept with {task_id} ({type(e).__name__}); its calls go "
+            "without them.")
+        return
+    log.set_task_instructions(conn, task_id, record)
 
 
 def _keep_spec(conn, task_id, found, out):
@@ -434,8 +592,8 @@ def cmd_route(task, *, conn, config, roster, environ, settings_paths, label, pos
               files=(), frames=None, drop_folder=None, ask_attach=None, convert=None, pages=None, claude_ready=None,
               web=False, project=None, chat=None, hindsight=None, skill=None, answers=None, available=None,
               chatgpt_ready=None, files_ready=None, from_ref=None, idea_ref=None, step_ref=None, model_flags=(),
-              effort_flags=(), auto_run=None, auto_start=None, no_files=False, out=print):
-    """Route one task. `no_files` (brief 33.2, decision 5; fix 1 and 1b): with --project, Claude reads a read-only copy and
+              effort_flags=(), auto_run=None, auto_start=None, no_files=False, connector_names=(), out=print):
+    """Route one task. `connector_names` (the connector brief, row 5): the `--connector` names, checked at intake. `no_files` (brief 33.2, decision 5; fix 1 and 1b): with --project, Claude reads a read-only copy and
     answers in text, ChatGPT checking, whatever the label or `--skill` would pick (`routing.for_no_files`); without file
     mode it runs handoff only, saying why; refused without --project. `auto_run` (brief 34, decision 2) names the run this task is a step of: the open-task rule is set
     aside (the run holds it), the row names the run as its parent, and it builds in the run's copy from the snapshot
@@ -531,6 +689,12 @@ def cmd_route(task, *, conn, config, roster, environ, settings_paths, label, pos
     kept_spec = _spec_at_intake(project, config, out)  # brief 33.2 (decision 2): read once, before Jev and before any row
     if kept_spec is False:
         return 2
+    kept_instructions = _instructions_at_intake(project, config, out)  # lift brief 1, row 9: read once, before any row
+    if kept_instructions is False:
+        return 2
+    kept_playbooks = _playbooks_at_intake(project, out)  # lift brief 1, row 10: before Jev
+    if kept_playbooks is False:
+        return 2
     if chat is not None:  # rules v2.27: the shape only; no registry, nothing to create
         refused = _chat_refusal(chat)
         if refused:
@@ -554,6 +718,9 @@ def cmd_route(task, *, conn, config, roster, environ, settings_paths, label, pos
         return 2
     step = _step_refusal(conn, step_ref, project, files_ready, out, passed=_run_passed(conn, auto_run))  # brief 33.1 (decision 12): before Jev
     if step is False:
+        return 2
+    chosen = _connectors_at_intake(connector_names, config, out)  # the connector brief (row 5): before Jev, nothing written
+    if chosen is False:
         return 2
     cursor_ok = None
     if tag == "cursor":  # rules v2.28 with the owner's 20 Oct change: ready before any row, or refused with the reason
@@ -640,7 +807,9 @@ def cmd_route(task, *, conn, config, roster, environ, settings_paths, label, pos
                              answers=floor["task_id"] if floor is not None else None,  # brief 22: born with its run
                              from_task=source_row["task_id"] if source_row else None,  # brief 33 (decision 17)
                              idea=idea, plan_step=step or None,  # brief 33.1 (decision 19)
-                             models=choices or None)  # brief 33.3 (decision 4): the task's own choices
+                             models=choices or None,  # brief 33.3 (decision 4): the task's own choices
+                             connectors=chosen,  # the connector brief (row 5): each allowed tool as of intake
+                             subagents=_subagents_snapshot())  # lift brief 3, row 4: an Auto step's own reads the setting
             except log.StateError:
                 receipt.mark(out, code="already_used")
                 out(f"Refused: #{floor['n']} was answered or closed a moment ago. Nothing was logged or sent.")
@@ -649,6 +818,8 @@ def cmd_route(task, *, conn, config, roster, environ, settings_paths, label, pos
             runs.adopt(task_id)
             _keep_notes(conn, task_id, kept_notes, out)  # brief 30 (decision 4): the task's own copy
             _keep_spec(conn, task_id, kept_spec, out)  # brief 33.2 (decision 2.1): its own copy (a run's step too)
+            _keep_instructions(conn, task_id, kept_instructions, out)  # lift brief 1, row 9
+            _keep_playbooks(conn, task_id, kept_playbooks, out)  # lift brief 1, row 10
         if first_of_chat:
             out(f"new chat: {chat}")
         if held.pressed:
@@ -709,7 +880,7 @@ def _auto_file_mode(conn, task_id, run_id, start, agent, out):
     run = log.get_task(conn, run_id)
     copy = log.project_files_of(run) or {}
     k = (log.plan_step_of(log.get_task(conn, task_id)) or {}).get("step")
-    if agent == "claude" and copy.get("mode") == "on":
+    if agent in filecalls.COPY_AGENTS and copy.get("mode") == "on":  # lift brief 2, row 5: ChatGPT and Cursor too
         found = {**filecalls.piece_record(run_id, k, copy), "start": start, "run": run_id}
         out(f"Files: step {k} builds in run #{run['n']}'s copy from its snapshot {start}; the run lands the whole change "
             "once.")
@@ -810,9 +981,11 @@ def cmd_auto(words, *, conn, config, roster, loaded, environ, settings_paths, la
         record["budget"] = hook
     if dry_run:
         doc = auto.dry_run_view(plan_row, record, plan_record, used=record.get("used") or 0, spec_changed=spec_changed)
+        doc["commands"] = _auto_commands_words()  # lift brief 1, row 4 (Q4): the confirm says so; no probe runs here
         if spec_changed:
             out(auto.SPEC_ON_LINE)
         out(doc["words"])
+        out(f"Steps' builds: {doc['commands']}.")
         out(doc["overrun"])
         receipt.attach(out, always=True, auto=doc)
         return 0
@@ -1023,6 +1196,17 @@ def _auto_save(conn, run_id, record):
         log.set_auto(conn, run_id, record)
 
 
+def _auto_stuck_words(k, n, text):
+    """Lift brief 1, row 2 (2.60, Limits): "step 3 (#12) stuck: no output for 10 minutes"."""
+    return f"step {k} (#{n}) {text or 'stuck'}"
+
+
+def _auto_limit_words(k, n, text):
+    """Lift brief 3, row 4: "step 2 (#14) stopped: 4 sub-agents, your limit is 3"."""
+    said = (text or "Stopped at the sub-agent limit")
+    return f"step {k} (#{n}) {said[0].lower()}{said[1:]}"
+
+
 def _auto_outcome(conn, run_id, k, row, code, *, start, deps, out):
     """What the step's row says now, on the run's record (decisions 3 and 4): None when the run goes on to the next
     step, else the exit code of the stop."""
@@ -1081,6 +1265,12 @@ def _auto_outcome(conn, run_id, k, row, code, *, start, deps, out):
         log.set_auto(conn, run_id, record)
     if found.outcome == "cancelled":
         return _auto_stop(conn, run_id, "cancelled", f"step {k} (#{row['n']}) was cancelled", step=k, out=out)
+    if found.outcome == callrun.STUCK:  # lift brief 1, row 2: Auto stops; --on resumes the step as Resume allows
+        said = next((c["text"] for c in reversed(calls) if c["reason_code"] == callrun.STUCK), None)
+        return _auto_stop(conn, run_id, "stuck", _auto_stuck_words(k, row["n"], said), step=k, out=out)
+    if found.outcome == state.SUBAGENT_LIMIT:  # lift brief 3, row 4: Auto stops; --on resumes the step as Resume allows
+        said = next((c["text"] for c in reversed(calls) if c["reason_code"] == state.SUBAGENT_LIMIT), None)
+        return _auto_stop(conn, run_id, "subagent_limit", _auto_limit_words(k, row["n"], said), step=k, out=out)
     if found.waiting_on == "needs_label":
         return _auto_stop(conn, run_id, "label", f"step {k} (#{row['n']}) waits for your label", step=k, out=out)
     if found.waiting_on:
@@ -1426,7 +1616,8 @@ def _from_limited(record, kind, call_id):
     """Brief 33 (decision 11): a Grok call carrying a from-block hands Grok an earlier result, so Relay's Grok rule holds
     it to the limit (never trimmed; the call fails past it), as a stage given an earlier stage's result is. A fix round
     and a re-ask stay exempt, as the rule says."""
-    return bool((record or {}).get("from")) and kind not in ("fix", "reask") and not str(call_id).endswith(context.DO_REASK)
+    carried = (record or {}).get("from") or (record or {}).get("connectors")  # the connector brief (row 6): its block too
+    return bool(carried) and kind not in ("fix", "reask") and not str(call_id).endswith(context.DO_REASK)
 
 
 def _from_refusal(conn, from_ref, out):
@@ -1572,7 +1763,7 @@ def cmd_relay(preset_name, task, *, conn, config, roster, loaded, environ, setti
               codex_login=None, cursor=None, cursor_ready=None, fetch=None, close=None, sleep=None, clock=None, wait=False, source="cli", files=(),
               claude_ready=None, slots=(), project=None, chat=None, hindsight=None, available=None, chatgpt_ready=None,
               files_ready=None, from_ref=None, idea_ref=None, step_ref=None, model_flags=(), effort_flags=(), auto_run=None,
-              auto_start=None, out=print):
+              auto_start=None, connector_names=(), out=print):
     """`sr relay <preset> "task"` (rules v2.13): run a preset's chain, then the usual check, or, on a
     preset whose last stage is the check, that stage's verdict (never both), or, on a preset with
     review stages (versus, rules v2.16), the candidates with their reviews, awaiting the owner's pick. Jev is never called. Refused before any log row: a file, no or unknown or bad preset, an override
@@ -1652,12 +1843,6 @@ def cmd_relay(preset_name, task, *, conn, config, roster, loaded, environ, setti
         out(f"Refused: {refused} Nothing was logged or sent.")
         return 2
     if project is not None:  # rules v2.25: research-build and redteam only; every refusal before any row
-        held = presets.project_held(preset)  # rules v2.28: no handoff to Cursor; brief 32 (decision 13): but its attack slots
-        if held:
-            receipt.mark(out, code="tag_refused")
-            out(f"Refused: --project with cursor in slot {', '.join(held)} is refused: on a --project task Cursor may fill "
-                "redteam's attack or attack2 only (rules v2.28, Cursor; brief 32). Nothing was logged or sent.")
-            return 2
         if preset_name not in _project_presets(loaded):
             receipt.mark(out, code="tag_refused")
             out(f"Refused: --project is not allowed on {preset_name} ({' and '.join(_project_presets(loaded))} only). "
@@ -1680,6 +1865,12 @@ def cmd_relay(preset_name, task, *, conn, config, roster, loaded, environ, setti
             return 2
     kept_spec = _spec_at_intake(project, config, out)  # brief 33.2 (decision 2): read once, before any row
     if kept_spec is False:
+        return 2
+    kept_instructions = _instructions_at_intake(project, config, out)  # lift brief 1, row 9: read once, before any row
+    if kept_instructions is False:
+        return 2
+    kept_playbooks = _playbooks_at_intake(project, out)  # lift brief 1, row 10: before Jev
+    if kept_playbooks is False:
         return 2
     if chat is not None:  # rules v2.27: any preset; the shape only
         refused = _chat_refusal(chat)
@@ -1714,6 +1905,15 @@ def cmd_relay(preset_name, task, *, conn, config, roster, loaded, environ, setti
     step = _step_refusal(conn, step_ref, project, files_ready, out, passed=_run_passed(conn, auto_run))  # brief 33.1 (decision 12)
     if step is False:
         return 2
+    if connector_names and any(stage.agent == "grok" for stage in preset.stages):  # the connector brief (row 6)
+        receipt.mark(out, code="too_long")
+        out(f"Refused: {preset_name}'s Grok stage can't carry a connector's data block: a block is never cut, and Grok's "
+            f"prompt limit is {settings.grok_prompt_limit()[0]:,} characters. Fill the slot with another agent, or send it "
+            "without --connector. Nothing was logged or sent.")
+        return 2
+    chosen = _connectors_at_intake(connector_names, config, out)  # the connector brief (row 5): before any row
+    if chosen is False:
+        return 2
     if source_row:  # brief 33 (decision 11): the block is never cut to fit Grok
         refused = _grok_from_refusal(preset, clean, fromblock.make(source_row, _secrets(config)))
         if refused:
@@ -1734,10 +1934,14 @@ def cmd_relay(preset_name, task, *, conn, config, roster, loaded, environ, setti
                      slots=presets.row_slots(preset), project=project, chat=chat, run=runs.me(),  # brief 32: attack2 null when left out
                      parent=auto_run,  # brief 34 (decision 2): a run's step
                      from_task=source_row["task_id"] if source_row else None, idea=idea,  # brief 33 (decision 17)
-                     plan_step=step or None, models=choices or None)  # brief 33.1 (decision 19); 33.3 (decision 4)
+                     plan_step=step or None, models=choices or None,  # brief 33.1 (decision 19); 33.3 (decision 4)
+                     connectors=chosen,  # the connector brief (row 5)
+                     subagents=_subagents_snapshot())  # lift brief 3, row 4
         runs.adopt(task_id)  # brief 22 (decision 4): born with its run
         _keep_notes(conn, task_id, kept_notes, out)  # brief 30 (decision 4): the task's own copy
         _keep_spec(conn, task_id, kept_spec, out)  # brief 33.2 (decision 2.1)
+        _keep_instructions(conn, task_id, kept_instructions, out)  # lift brief 1, row 9
+        _keep_playbooks(conn, task_id, kept_playbooks, out)  # lift brief 1, row 10
         log.set_route(conn, task_id, agents=roster.names, agent=preset.doer, route_reason=presets.fills_reason(fills),
                       checker=preset.check_agent, check_state="pending")
     if first_of_chat:
@@ -1882,6 +2086,12 @@ def cmd_plan(task, *, conn, config, roster, loaded, environ, settings_paths, pos
     kept_spec = _spec_at_intake(project, config, out)  # brief 33.2 (decision 2): read once, before any row
     if kept_spec is False:
         return 2
+    kept_instructions = _instructions_at_intake(project, config, out)  # lift brief 1, row 9: read once, before any row
+    if kept_instructions is False:
+        return 2
+    kept_playbooks = _playbooks_at_intake(project, out)  # lift brief 1, row 10: before Jev
+    if kept_playbooks is False:
+        return 2
     idea = _idea_refusal(conn, idea_ref, project, out)  # brief 33.2 (decision 12): Add to plan, route's rules (`bad_idea`)
     if idea is False:
         return 2
@@ -1906,10 +2116,7 @@ def cmd_plan(task, *, conn, config, roster, loaded, environ, settings_paths, pos
                                                       contracts=relay.CONTRACTS, roles=relay.ROLES, verdicts=relay.VERDICTS)
         if preset is None:
             return _plan_refused(out, f"redteam can't run now: {why}")
-    held = presets.project_held(preset)
-    if held:
-        return _plan_refused(out, f"cursor in slot {', '.join(held)} can't run on a project")
-    refused = _build_slot_refusal(preset, project)  # only Claude plans in the copy
+    refused = _build_slot_refusal(preset, project, only_claude=True)  # only Claude plans in the copy
     if refused:
         return _plan_refused(out, refused)
     choices = _model_choices(model_flags, effort_flags, _relay_models_allowed(preset, "plan"), out)  # brief 33.3 (decision 4): before Cursor's canaries
@@ -1980,6 +2187,8 @@ def cmd_plan(task, *, conn, config, roster, loaded, environ, settings_paths, pos
         runs.adopt(task_id)
         _keep_notes(conn, task_id, kept_notes, out)
         _keep_spec(conn, task_id, kept_spec, out)  # brief 33.2 (decision 2.1): the plan reads this spec
+        _keep_instructions(conn, task_id, kept_instructions, out)  # lift brief 1, row 9
+        _keep_playbooks(conn, task_id, kept_playbooks, out)  # lift brief 1, row 10
         log.set_route(conn, task_id, agents=roster.names, agent=preset.doer, route_reason=presets.fills_reason(fills),
                       checker=preset.check_agent, check_state="pending")
         log.set_project_files(conn, task_id, {
@@ -2056,12 +2265,23 @@ def _versus_project_refusal(preset, project, task, secrets):
     """Brief 29.1 (decision 9): on a project whose folder is a git repository's top level (file mode's ground), versus takes
     Claude and ChatGPT only, and the ChatGPT slot's file view passes the redactor, the key scan and its size, read from git
     before any call or row. (code, why) or None."""
-    if not versusfiles.is_versus(preset):
-        return None
     folder = projects.folder_of(project)
     repo = gitops.inspect(folder) if folder is not None else None
     if repo is None or repo.why:
         return None  # handoff only: both candidates return the section, no copy
+    grok = intake.grok_builder_refusal(preset, file_mode=True)  # lift brief 2, row 5 [my call]
+    if grok:
+        return "slot_refused", grok
+    if not versusfiles.is_versus(preset):
+        viewers = [s for s in preset.stages if s.agent in filecalls.VIEW_AGENTS and not filecalls.writes(s.agent)
+                   and s.role in filecalls.BUILD_ROLES]
+        if not viewers:
+            return None
+        try:  # lift brief 2, row 5: a builder that builds from the view; the key scan on every file it would see
+            problem = fileview.key_problem(fileview.facts_of_commit(folder, repo.head), secrets)
+        except copies.CopyError:
+            return None
+        return ("bad_file", f"the file view is refused: {problem}") if problem else None
     refused = versusfiles.slot_refusal(preset)
     if refused:
         return "slot_refused", refused
@@ -2302,17 +2522,28 @@ def cmd_resume(words, *, conn, config, roster, loaded, environ, settings_paths, 
     try:
         menu = (_split_menu(view, SimpleNamespace(presets=loaded, roster=roster, available=available))
                 if _mode(row) == "split" else None)  # brief 29: a resumed plan call gets the menu as it stands now
-        prompt, web_search, files, searching = _resume_call(view, calls, plan, preset, claude_ready, menu=menu)
-        # rules v2.25: the handoff, last; rules v2.27: the block the stopped call got; both before any call
-        prompt, record, mem = context.attach(prompt, view, sub, secrets, conn=conn, hindsight=hindsight, reuse=plan.stopped,
-                                             kind=plan.kind, role=plan.role if plan.kind in log.STAGE_KINDS else None)
+        if plan.kind == toolplan.CALL_KIND:  # the connector brief (row 5): the plan call again, built as it was
+            lead, notes_record = notes.for_call(rounds.log_folder(conn), view, sub, kind=toolplan.CALL_KIND)
+            prompt = toolplan.prompt(view["task"], log.connectors_of(view), _connector_limits(), lead=lead)
+            web_search, files, searching = "disabled", (), None
+            record, mem = ({"notes": notes_record} if lead else None), None
+        else:
+            prompt, web_search, files, searching = _resume_call(view, calls, plan, preset, claude_ready, menu=menu)
+            # rules v2.25: the handoff, last; rules v2.27: the block the stopped call got; both before any call
+            prompt, record, mem = context.attach(prompt, view, sub, secrets, conn=conn, hindsight=hindsight,
+                                                 reuse=plan.stopped, kind=plan.kind,
+                                                 role=plan.role if plan.kind in log.STAGE_KINDS else None)
     except (ValueError, context.ContextRefused, projects.ProjectError, notes.Refused) as e:
         receipt.mark(out, code=_attach_refusal_code(e))
         out(f"Refused: #{n} can't be resumed: {safety.one_line(e)}. Nothing was logged or sent.")
         return 2
     role = plan.role if plan.kind in log.STAGE_KINDS else None
-    prompt = filecalls.with_blocks(conn, view, plan.kind, role, sub, prompt, secrets)  # brief 28 (decision 9)
-    problem = _recall_memory_problem(view, mem, hindsight, plan.stopped)  # rules v2.29: never a recall call without memory
+    if plan.kind != toolplan.CALL_KIND:  # a plan call carries no files and no memory
+        if sub == "chatgpt":  # lift brief 2, rows 4 and 7: its checks run first, so the blocks read its proof
+            _chatgpt_builds(view, plan.kind, role) or _chatgpt_judges(view, plan.kind, role)
+        prompt = filecalls.with_blocks(conn, view, plan.kind, role, sub, prompt, secrets)  # brief 28 (decision 9)
+    problem = (_recall_memory_problem(view, mem, hindsight, plan.stopped)  # rules v2.29: never a recall call without memory
+               if plan.kind != toolplan.CALL_KIND else None)
     if problem:
         receipt.mark(out, code="memory_down")
         out(f"Refused: #{n} can't be resumed: {routing.no_store_for_recall(settings.memory_mode())}. Nothing was logged or sent.")
@@ -2591,6 +2822,7 @@ def _fallback_call(row, calls, plan, preset, claude_ready=None):
         files = ()
     base = base.replace(f"\n\n{checking.NEXT_LINE}", "")  # brief 33 (decision 5): said once, after the fix list
     prompt = fallback.prompt(base, plan.fix_list)
+    prompt += _drafts(view, "redo")  # the connector brief (row 9)
     if nextsteps.asks_next(view, "redo"):
         prompt = f"{prompt}\n\n{checking.NEXT_LINE}"
     fallback.assert_clean(prompt, plan.failed_texts, allowed=allowed)
@@ -2816,6 +3048,11 @@ def _steps(conn, task_id, deps, secrets, out):
     while True:
         if _order_hold(conn, task_id, out):  # brief 29 (decision 13): beside the Grok hold, before any step
             return 0
+        code = _connector_round(conn, task_id, deps, secrets, out)  # the connector brief (rows 5 and 6): before the build
+        if code is _TOOK:
+            continue
+        if code is not None:
+            return code
         code = _take_over(conn, task_id, deps, secrets, out)  # brief 24 (decision 6): before any stop is written
         if code is _TOOK:
             continue
@@ -2864,6 +3101,8 @@ def _steps(conn, task_id, deps, secrets, out):
                                               hindsight=getattr(deps, "hindsight", None), reuse=reuse, kind=kind)
         if prompt is None:
             return record
+        if agent == "chatgpt":  # lift brief 2, rows 4 and 7: its checks run first, so the blocks read its proof
+            _chatgpt_builds(task, kind, None) or _chatgpt_judges(task, kind, None)
         prompt = filecalls.with_blocks(conn, task, kind, None, agent, prompt, secrets)  # brief 28 (decision 9)
         if agent == "grok" and kind in ("check", "recheck") and len(prompt) > settings.grok_prompt_limit()[0]:
             _skip_grok_check(conn, task, calls, len(prompt), deps, out)  # brief 24 (the owner's C11)
@@ -2913,6 +3152,9 @@ def _take_over(conn, task_id, deps, secrets, out, own=False):
     roster, gate = getattr(deps, "roster", None), deps.available
     if hasattr(gate, "of"):
         gate.of(["claude", "chatgpt", "grok"], fresh=True)  # side by side, asked again: the stop came minutes later
+    if (filecalls.build_call(task, stopped) and stopped["agent"] == "claude" and takeover.code_of(stopped) in
+            takeover.COVERED):  # lift brief 2, row 6: ChatGPT's build check may run first (one ChatGPT call)
+        _chatgpt_builds(task, stopped["kind"], stopped["role"] if stopped["kind"] in log.STAGE_KINDS else None)
     table, exclude = routing._table(gate, roster), {}
     skills = {**roster.skills, routing.FOLLOW_UP: routing.FOLLOW_UP_ROW} if roster is not None else {}  # brief 29.1
     while True:
@@ -2949,6 +3191,11 @@ def _take_over(conn, task_id, deps, secrets, out, own=False):
                                           role=plan.role if plan.kind in log.STAGE_KINDS else None)  # brief 30: its own notes
     if prompt is None:
         return record
+    file_build = filecalls.build_call(task, stopped)  # lift brief 2, row 6: ChatGPT builds in the same copy, put back
+    if file_build:  # to its snapshot from before the stopped call, so it never sees Claude's partial work
+        copies.restore(filecalls.copy_id(task), f"before-{stopped['call_id']}")
+        prompt = filecalls.with_blocks(conn, view, plan.kind, plan.role if plan.kind in log.STAGE_KINDS else None,
+                                       plan.to, prompt, secrets)
     with _hold_interrupts():
         try:
             log.set_takeover(conn, task_id, agents=roster.names if roster is not None else tuple(availability.NAMES),
@@ -3006,7 +3253,8 @@ def _skip_grok_check(conn, task, calls, size, deps, out):
                                             task["agent"], table, stopped=stopped)
     else:
         candidates = [relay.other_builder(task["agent"])] if relay.other_builder(task["agent"]) else ["chatgpt", "claude"]
-        checker, why = takeover._first(candidates, stopped, table, False, skip=[task["agent"], "grok"])
+        checker, why = takeover._first(candidates + ["cursor"], stopped, table, False, skip=[task["agent"], "grok"],
+                                       checker=True)  # lift brief 2, row 8: Cursor last in the relay check loop
         why = why or f"only {availability.name_of(task['agent'])} could"
     names = roster.names if roster is not None else tuple(availability.NAMES)
     with _hold_interrupts():
@@ -3144,8 +3392,12 @@ def _send_stage(conn, task, step, deps, secrets, out):
     if prompt is None:
         return record
     if versusfiles.active(task):  # brief 29.1 (decision 9): each stage works in, or judges, one candidate's copy
+        if agent == "chatgpt":  # lift brief 2, rows 4 and 7: its checks run first, so the blocks read its proof
+            _chatgpt_builds(task, kind, stage.role) or _chatgpt_judges(task, kind, stage.role)
         prompt = versusfiles.with_blocks(conn, task, _versus_preset(task, deps), step.n, agent, prompt, secrets)
     else:
+        if agent == "chatgpt":  # lift brief 2, rows 4 and 7: its checks run first, so the blocks read its proof
+            _chatgpt_builds(task, kind, stage.role) or _chatgpt_judges(task, kind, stage.role)
         prompt = filecalls.with_blocks(conn, task, kind, stage.role, agent, prompt, secrets)  # brief 28 (decision 9)
     rounds.keep_prompt(conn, task["task_id"], step.call_id, kind, agent, prompt, secrets, role=stage.role,
                        stage=step.n, preset=_preset_for(task, deps)[0])  # brief 30: every call's prompt is kept
@@ -3640,7 +3892,7 @@ def _edit_piece(conn, task_id, plan, deps, out):
     if loaded is not None and chosen in loaded.presets:  # brief 29.1 (decision 12): each slot after the team; Enter keeps it
         held = {} if chosen != current else (plan["pieces"][i - 1].get("slots") or {})
         for slot in loaded.presets[chosen].slots:
-            allowed = [a for a in deps.roster.live if presets.slot_allowed(a, chosen, slot.name)]
+            allowed = list(deps.roster.live)  # lift brief 2, row 8: any live agent in any slot
             now = held.get(slot.name, slot.default)
             reply = (deps.ask(f"Slot {slot.name} for piece {i} ({', '.join(allowed)}) [{now}]: ") or "").strip()
             if reply:
@@ -3872,7 +4124,7 @@ def _approve(conn, task_id, plan, deps, secrets, out):
                 filled, filling = fills[k]
                 log.add_task(conn, piece["id"], split.text_of(piece), "split", {"status": "not_asked", "tokens": 0},
                              mode="relay", preset=split.team_of(piece), parent=task_id, slots=presets.slot_map(filled),
-                             project=project)
+                             project=project, subagents=log.subagents_of(log.get_task(conn, task_id)))  # lift brief 3
                 log.set_route(conn, piece["id"], agents=roster.names, agent=filled.doer,
                               route_reason=presets.fills_reason(filling), checker=filled.check_agent,
                               check_state="pending")
@@ -3882,7 +4134,7 @@ def _approve(conn, task_id, plan, deps, secrets, out):
                 continue
             answer = {**piece["label"], "tokens": 0}
             log.add_task(conn, piece["id"], split.text_of(piece), "split", answer, mode="piece", parent=task_id,
-                         project=project)  # brief 29: the split's project
+                         project=project, subagents=log.subagents_of(log.get_task(conn, task_id)))  # lift brief 3
             decision = routing.decide(answer, roster, answer=piece["choice"], can_ask=False,
                                       available=_routing_table(getattr(deps, "available", None), roster,
                                                                piece["choice"] or answer.get("label")),
@@ -3894,7 +4146,7 @@ def _approve(conn, task_id, plan, deps, secrets, out):
                 _set_route(conn, piece["id"], decision, roster)
                 if copy is not None:  # brief 29 (decision 13): Claude builds in the split's copy; another doer can't
                     log.set_project_files(conn, piece["id"], filecalls.piece_record(task_id, k, copy)
-                                          if decision.agent == "claude" else
+                                          if decision.agent in filecalls.COPY_AGENTS else
                                           {"mode": "off", "owner": task_id, "state": "none", "copy": False,
                                            "why": f"{availability.name_of(decision.agent)} can't change project files: "
                                                   "its result is text the join uses"})
@@ -4160,6 +4412,12 @@ def cmd_split(task, *, conn, config, roster, environ, settings_paths, label, ask
     kept_spec = _spec_at_intake(project, config, out)  # brief 33.2 (decision 2): the split's copy, its pieces' too
     if kept_spec is False:
         return 2
+    kept_instructions = _instructions_at_intake(project, config, out)  # lift brief 1, row 9: read once, before any row
+    if kept_instructions is False:
+        return 2
+    kept_playbooks = _playbooks_at_intake(project, out)  # lift brief 1, row 10: before Jev
+    if kept_playbooks is False:
+        return 2
     choices = _model_choices(model_flags, effort_flags, _split_models_allowed, out)  # brief 33.3 (decision 4)
     if choices is False:
         return 2
@@ -4173,10 +4431,13 @@ def cmd_split(task, *, conn, config, roster, environ, settings_paths, label, ask
                        loaded=loaded, cursor=cursor, cursor_ready=cursor_ready)
     with _hold_interrupts():  # the row is written whole, with its route, before anything is sent
         log.add_task(conn, task_id, clean, source, {"status": "not_asked", "tokens": 0}, mode="split", run=runs.me(),
-                     project=project, models=choices or None)  # brief 33.3: the plan's and the join's choice
+                     project=project, models=choices or None,  # brief 33.3: the plan's and the join's choice
+                     subagents=_subagents_snapshot())  # lift brief 3, row 4: the join's, and its pieces' below
         runs.adopt(task_id)  # brief 22 (decision 4): born with its run
         _keep_notes(conn, task_id, kept_notes, out)  # brief 30 (decision 4): the split's copy, its pieces' too
         _keep_spec(conn, task_id, kept_spec, out)  # brief 33.2 (decision 2.1): the split's copy, its pieces' too
+        _keep_instructions(conn, task_id, kept_instructions, out)  # lift brief 1, row 9
+        _keep_playbooks(conn, task_id, kept_playbooks, out)  # lift brief 1, row 10
         log.set_route(conn, task_id, agents=roster.names, agent=split.PLANNER, route_reason="split",
                       checker=checker, check_state=state, check_note=note)
     joined = f"{split.CHECKER} checks" if checker else f"unchecked: {note}"
@@ -4343,6 +4604,7 @@ def _stage_call(task, step, ready=lambda: False, menu=None):
                                   task_alone=getattr(stage, "input", None) == "task",
                                   deliverable_shape=deliverable_shape, against=getattr(step, "against", None),
                                   handoff=handoff)
+    prompt += _drafts(task, kind, stage.role)  # the connector brief (row 9)
     if nextsteps.asks_next(task, kind, role=stage.role):  # brief 33 (decision 5): a stage whose result is delivered
         prompt = f"{prompt}\n\n{checking.NEXT_LINE}"
     # `web_search` is ChatGPT's setting only; Claude's search comes from `searching` alone. Before rules v2.22 a
@@ -4408,6 +4670,8 @@ def _stop_chain(conn, task, step, secrets, out, preset=None):
         out("Both candidates' copies are removed; the folder is as it was.")
     if what == "plan":  # brief 33.2 (decision 15, 33.1's D3): a failed plan's copy goes unless Resume can use it
         _plan_copy_after_stop(conn, task_id, preset, out)
+    if what == "relay":  # Cleanup 3, row 2: the same rule as a routed task's fail (versus's copies are gone above)
+        filecalls.after_fail(conn, task_id, preset, out)
     _project_entry(conn, task_id, out)  # rules v2.25: the stopped line
     return 1
 
@@ -4704,6 +4968,7 @@ def _plan_call(task, step, calls=(), searching=None):
             prompt = f"{prompt}\n\n{files_text}"
         if no_feed:
             prompt = f"{prompt}\n\n{checking.NO_FEED_LINE}"
+        prompt += _drafts(task, "do")  # the connector brief (row 9)
         if nextsteps.asks_next(task, "do"):  # brief 33 (decision 5): the re-ask's result is delivered as the doer's
             prompt = f"{prompt}\n\n{checking.NEXT_LINE}"
         return f"{base}{context.DO_REASK}", "do", agent, prompt, web_search
@@ -4720,18 +4985,19 @@ def _plan_call(task, step, calls=(), searching=None):
             prompt = grok.make_media_prompt(task_id, prompt)
         if handoff:
             prompt = f"{prompt}\n\n{context.HANDOFF_LINE}"
+        prompt += _drafts(task, "do")  # the connector brief (row 9): the form, before `## Next`
         if nextsteps.asks_next(task, "do"):  # brief 33 (decision 5): last of the doer's lines, off a project
             prompt = f"{prompt}\n\n{checking.NEXT_LINE}"
         return task_id, "do", agent, prompt, web_search
     judges_handoff = context.needs_handoff(task, task["agent"])  # rules v2.25: the build agent's result has the section
     judges_memory = _build_carried_memory(task, calls)  # rules v2.27: the build call got a memory block
-    copy = filecalls.copy_kind(task)  # brief 29.1 (decision 16): the doer had a copy of the project's files (brief 33.2
+    copy = _with_commands(filecalls.copy_kind(task), calls)  # brief 29.1 (decision 16): the doer had a copy of the project's files (brief 33.2
     # fix 1: "read", a read-only one)
     skipped = (split.skipped_check_line(log.split_plan_of(task))  # brief 29.1 (decision 7h): the join's checker is told
                if _mode(task) == "split" and log.project_of(task) else None)
     research_note = _preset_name(task) == RESEARCH_BUILD  # Proof 2's round 2: the note it was built from, unseen
     made = task["created_at"] if "created_at" in task.keys() else None
-    sent_on = memory.local_date(made) if made else None  # Proof 2's round 2: the task's own date
+    sent_on = memory.sent_on(made) if made else None  # Proof 2's round 2: the task's own date; lift 1 rider 30: its zone
     if step.action == "check":
         prompt = checking.checker_prompt(text, result, no_tools=no_tools, can_browse=can_browse, files_text=files_text,
                                          relay=is_relay, claude_search=claude_search, search=on, attacks=attacks,
@@ -4754,6 +5020,7 @@ def _plan_call(task, step, calls=(), searching=None):
             shape = f"{shape}\n\n{context.HANDOFF_LINE}".strip()
         prompt = relay.reask_prompt("revise", text, result, step.missing, shape=shape or None,
                                     search=searching == search.ALLOWED)
+        prompt += _drafts(task, "fix")  # the connector brief (row 9)
         if nextsteps.asks_next(task, "fix"):  # brief 33 (decision 5)
             prompt = f"{prompt}\n\n{checking.NEXT_LINE}"
         return f"{base}{checking.FIX_REASK}", "fix", agent, prompt, web_search
@@ -4766,6 +5033,7 @@ def _plan_call(task, step, calls=(), searching=None):
                                      handoff=handoff, no_feed=no_feed, reading=reading,
                                      could_search=on or agent == "grok", copy=copy,
                                      unfinished=_preset_name(task) == "collab", priors=priors)
+        prompt += _drafts(task, "fix")  # the connector brief (row 9)
         if nextsteps.asks_next(task, "fix"):  # brief 33 (decision 5): the fix round's result is delivered
             prompt = f"{prompt}\n\n{checking.NEXT_LINE}"
         return f"{base}-f1", "fix", agent, prompt, web_search
@@ -4863,6 +5131,7 @@ def _send_local_call(conn, task, call_id, kind, prompt, deps, agent, call, *, se
     for this call only; `stage` and `role` are set on a relay stage call.
     Returns None to continue the loop, or an exit code."""
     task_id = task["task_id"]
+    abilities = _abilities_of(task, kind, agent, role, searching)  # lift brief 1, row 3: as of this call, kept on its row
     _STAGE.update(task_id=task_id, kind=kind, agent=agent, stage=stage, role=role)
     try:
         answer = call(prompt, files=files, tag=task_id) if files else call(prompt)
@@ -4870,15 +5139,19 @@ def _send_local_call(conn, task, call_id, kind, prompt, deps, agent, call, *, se
     except KeyboardInterrupt:
         raise
     except Exception as e:
+        abilities = _with_subagents(abilities, getattr(e, "answer", None))  # lift brief 3, row 5
         _STAGE.update(task_id=None, kind=None, agent=None, stage=None, role=None)
         # brief 24 (C5): every agent's failure reaches here as a SafeError (the workers wrap them); anything else is an
         # error in the router's own code, `internal_error`, never taken over
         code = getattr(e, "code", None) if isinstance(e, safety.SafeError) else takeover.INTERNAL
         return _call_failed(conn, task_id, call_id, kind, agent, safety.redact(_describe(e), secrets), secrets, out,
                             stage=stage, role=role, reason_code=code, searching=searching, context=context, memory=memory,
-                            served=getattr(e, "served", None), resume_of=resume_of, sent_at=sent_at,
-                            deps=deps, choice=choice)  # rules v2.28: a Cursor failure keeps what answered
+                            served=getattr(e, "served", None) or getattr(getattr(e, "answer", None), "served", None),
+                            resume_of=resume_of, sent_at=sent_at,
+                            deps=deps, choice=choice, abilities=abilities,  # rules v2.28: a Cursor failure keeps what answered
+                            answer=getattr(e, "answer", None))  # lift brief 1, L1: a refused change keeps its commands
     _STAGE.update(task_id=None, kind=None, agent=None, stage=None, role=None)
+    abilities = _with_subagents(abilities, answer)  # lift brief 3, row 5
     with _hold_interrupts() as held:  # the row is written whole
         row = log.get_task(conn, task_id)
         if row["status"] not in ("queued", "sent"):
@@ -4895,10 +5168,268 @@ def _send_local_call(conn, task, call_id, kind, prompt, deps, agent, call, *, se
                      search=_search_record(searching, answer), context=context, memory=memory, resume_of=resume_of,
                      served=getattr(answer, "served", None),  # rules v2.28: a Cursor answer carries its served record
                      tests=getattr(answer, "tests", None), sent_at=sent_at,  # brief 28: a file-mode build call's tests
+                     abilities=abilities,  # lift brief 1, row 3
+                     commands=_commands_record(conn, task_id, answer, secrets, agent),  # lift brief 1, row 4
+                     page_reads=_page_reads_record(answer, secrets),  # lift brief 1, row 6
                      **_choice_columns(choice))  # brief 33.3 (decision 7): the model asked, its effort and time limit
     if held.pressed:
         raise KeyboardInterrupt
     return None
+
+
+def _installed_versions():
+    """The installed agents' versions the abilities are judged on (lift brief 1, row 3), read at each call (Claude Code
+    updates itself between calls): Claude Code's from `claude --version`; "unknown" when it can't be read."""
+    found = {}
+    for agent in ("claude", "chatgpt"):  # lift brief 2, row 2: ChatGPT's abilities read the installed Codex
+        try:
+            found[agent] = probes.agent_version(agent)
+        except Exception:  # noqa: BLE001 (a version that can't be read is "unknown", never a stopped call)
+            found[agent] = "unknown"
+    return found
+
+
+def _probe_data():
+    try:
+        data = json.loads(PROBE_STATE.read_text())
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _abilities_of(task, kind, agent, role=None, searching=None):
+    """Lift brief 1, row 3 (2.60, Roles and abilities): this call's role, the abilities it asks, those on and why the
+    others are off, as of now: the role table, the agent's proof on its installed version, and the task's own rules."""
+    if agent not in ("claude", "chatgpt", "cursor"):
+        return None
+    facts = {"project": log.project_of(task), "file_mode": filecalls.active(task), "no_files": filecalls.read_only(task),
+             "web": bool(task["web"]) if "web" in task.keys() else False,
+             "subagents": log.subagents_of(task)}  # lift brief 3, row 4: asked only when the task's snapshot is on
+    found = roles.abilities_for(agent, kind, role, mode=_mode(task), task=facts, state=_probe_data(),
+                                versions=_installed_versions())
+    if searching is not None and "search" in found["asked"]:  # the call's own search decision (router/search.py) wins
+        found["on"] = [a for a in found["on"] if a != "search"]
+        found["off"].pop("search", None)
+        if searching == search.ALLOWED:
+            found["on"].append("search")
+        elif searching == search.OFF_FILE:
+            found["off"]["search"] = "a file call without --web has no search"
+        else:  # a probe not passed: said in the card's words
+            found["off"]["search"] = {search.OFF_PROBE: "Claude's search check hasn't passed on this Claude Code",
+                                      search.OFF_WEB_FILES: "Claude's --web file check hasn't passed on this Claude Code",
+                                      }.get(searching, searching)
+    return found
+
+
+COMMANDS_READY = None  # lift brief 1, row 4: main sets the commands check's gate; None keeps commands off (tests, reads)
+CODEX_BUILD_READY = None  # lift brief 2, row 4: ChatGPT's build check's gate, the same way
+CODEX_JUDGE_READY = None  # lift brief 2, row 7: ChatGPT's read-only check's gate, the same way
+PAGES_READY = None     # lift brief 1, row 6: the page-read check's gate, the same way
+SUBAGENTS_READY = None  # lift brief 3, row 3: Claude's sub-agent check's gate, the same way
+
+
+def _commands_gate(out):
+    """Lift brief 1, row 4: the commands check a command's builder calls ask; it runs itself (one Claude call) when the
+    installed Claude Code has no pass, one Claude probe at a time by the lock beside the log."""
+    return probes.key_gate(PROBE_STATE, commands_probe.KEY, commands_probe.WORDS, folder=DB_PATH.parent / runs.FOLDER_NAME,
+                           out=out, check=lambda: commands_probe.probe(environ=os.environ))
+
+
+def _pages_gate(out):
+    """Lift brief 1, row 6: the page-read check a command's builder calls ask, as the commands check's."""
+    return probes.key_gate(PROBE_STATE, pages_probe.KEY, pages_probe.WORDS, folder=DB_PATH.parent / runs.FOLDER_NAME,
+                           out=out, check=lambda: pages_probe.probe(environ=os.environ))
+
+
+def _subagents_gate(out):
+    """Lift brief 3, row 3: the sub-agent check a builder call with helpers on asks, as the commands check's."""
+    return probes.key_gate(PROBE_STATE, subagents_probe.KEY, subagents_probe.WORDS,
+                           folder=DB_PATH.parent / runs.FOLDER_NAME, out=out,
+                           check=lambda: subagents_probe.probe(environ=os.environ))
+
+
+def _codex_build_gate(out, model):
+    """Lift brief 2, row 4: ChatGPT's build check a command's ChatGPT builder calls ask; it runs itself (one ChatGPT call)
+    when the installed Codex has no pass, one ChatGPT probe at a time by its own lock."""
+    return probes.key_gate(PROBE_STATE, codex_build_probe.KEY, codex_build_probe.WORDS, agent="chatgpt",
+                           folder=DB_PATH.parent / runs.FOLDER_NAME, out=out,
+                           check=lambda: codex_build_probe.probe(model=model, environ=os.environ))
+
+
+def _codex_judge_gate(out, model):
+    """Lift brief 2, row 7 (C2): ChatGPT's read-only check, as its build check's gate."""
+    return probes.key_gate(PROBE_STATE, codex_judge_probe.KEY, codex_judge_probe.WORDS, agent="chatgpt",
+                           folder=DB_PATH.parent / runs.FOLDER_NAME, out=out,
+                           check=lambda: codex_judge_probe.probe(model=model, environ=os.environ))
+
+
+def _reads_copy(agent):
+    """`filecalls.READERS` (lift brief 2, row 7): whether `agent` judges in its copy now, from the proof on record:
+    ChatGPT once its read-only check passed on the installed Codex."""
+    return agent == "chatgpt" and roles.proven("chatgpt", "files_read", _probe_data(), _installed_versions(),
+                                                role="judge")[0]
+
+
+def _chatgpt_judges(task, kind, role):
+    """Lift brief 2, row 7: before a ChatGPT judge call's prompt is put together, whether it reads its copy with its
+    read-only shell; its check runs first through the gate when this Codex has none."""
+    if not filecalls.active(task) or filecalls.read_only(task) or not filecalls.judges(kind, role):
+        return False
+    return _ability_on(task, kind, role, "files_read", CODEX_JUDGE_READY, agent="chatgpt")
+
+
+def _writes_copy(agent):
+    """`filecalls.WRITERS` (lift brief 2, row 4): whether `agent` writes its copy now, from the proof on record (never a
+    probe run): ChatGPT once its build check passed on the installed Codex."""
+    return agent == "chatgpt" and roles.proven("chatgpt", "files_write", _probe_data(), _installed_versions())[0]
+
+
+def _chatgpt_builds(task, kind, role):
+    """Lift brief 2, row 4: before a ChatGPT call's prompt is put together, whether it builds in its copy: a builder call
+    on a file-mode task (never `--no-files`, a plan's or a split's join), its build check run first through the gate
+    when this Codex has none. The prompt's blocks and the call's wrap read the same answer from the proof on record."""
+    if not filecalls.active(task) or filecalls.read_only(task) or _mode(task) == "plan":
+        return False
+    if not (kind in ("do", "fix") or (kind in log.STAGE_KINDS and role in filecalls.BUILD_ROLES)):
+        return False
+    return _ability_on(task, kind, role, "files_write", CODEX_BUILD_READY, agent="chatgpt")
+
+
+def _ability_on(task, kind, role, ability, gate, agent="claude"):
+    """Whether this call gets `ability` (lift brief 1): its role asks it, the task allows it, and the agent proved it on
+    the installed version; a proof not yet run is run now through `gate` (None: off)."""
+    record = _abilities_of(task, kind, agent, role)
+    if record is None or ability not in record["asked"]:
+        return False
+    if ability in record["on"]:
+        return True
+    why = record["off"].get(ability) or ""
+    if gate is None or why in roles.TASK_WHYS:
+        return False
+    ok, _ = gate()
+    return bool(ok)
+
+
+def _with_subagents(abilities, answer):
+    """Lift brief 3, row 5 (Q14): a call that asked for sub-agents keeps `subagents {used, max, refused}` beside the
+    ability, from what its watcher counted (None when they were off for it: its check, the task's rules)."""
+    if not abilities or "subagents" not in abilities.get("asked", []):
+        return abilities
+    found = getattr(answer, "subagents", None) if "subagents" in abilities.get("on", []) else None
+    return {**abilities, "subagents": found}
+
+
+def _subagents_for(task, kind, role):
+    """Lift brief 3, row 4: the most this Claude call may start (its task's snapshot), or None: a builder call in a copy
+    whose task turned helpers on, once Claude's sub-agent check passed (run first through its gate when this Claude Code
+    has none). A check failed or not run means the builder runs without them, never a refusal."""
+    found = log.subagents_of(task)
+    if not roles.subagents_on({"subagents": found}):
+        return None
+    if not _ability_on(task, kind, role, "subagents", SUBAGENTS_READY):
+        return None
+    most = found.get("max") if isinstance(found, dict) else None
+    return most if isinstance(most, int) and most >= 1 else settings.SUBAGENTS_DEFAULT_MAX
+
+
+def _task_domains(conn, task):
+    """The task's command_domains: read at its first commands call and kept on its file record [my call], so a change made
+    while it runs never changes it."""
+    found = filecalls.record(task) or {}
+    if isinstance(found.get("domains"), list):
+        return tuple(found["domains"])
+    domains = sandbox_settings.domains()
+    try:
+        log.update_project_files(conn, task["task_id"], domains=domains)
+    except log.StateError:
+        pass
+    return tuple(domains)
+
+
+def _commands_record(conn, task_id, answer, secrets, agent="claude"):
+    """Lift brief 1, row 4: a builder call's commands file and its row's record ({ran, failed, file}); a process that
+    outlived its sweep turns commands off on this Claude Code version. None for a call that had no commands. Lift brief
+    2, rows 4 and 7: ChatGPT's builder and judge calls too (`<NN>-commands-chatgpt.txt`); a ChatGPT survivor turns its
+    build check off on that Codex version."""
+    found = getattr(answer, "commands", None)
+    if getattr(answer, "survivors", None):
+        if agent == "chatgpt":
+            probes.record_failure(PROBE_STATE, codex_build_probe.KEY, _installed_versions().get("chatgpt", "unknown"),
+                                  probes.RAN_FAILED, "a process outlived the call's sweep")
+            search.clear(PROBE_STATE, key=codex_build_probe.KEY)
+        else:
+            probes.record_survivor(PROBE_STATE, _installed_versions()["claude"])
+    if found is None:
+        return None
+    folder = rounds.log_folder(conn)
+    order = len(log.calls_for(conn, task_id)) + 1
+    name = (commandlog.write(folder, task_id, order, commandlog.render(found, secrets), agent=agent)
+            if folder is not None else None)
+    record = commandlog.record(found, name)
+    if getattr(answer, "survivors", None):
+        record["survivors"] = len(answer.survivors)
+    return record
+
+
+def _page_reads_record(answer, secrets):
+    """Lift brief 1, row 6: each page a builder call read (its address, redacted, and the size that came back)."""
+    found = getattr(answer, "page_reads", None)
+    if found is None:
+        return None
+    return [{"url": safety.redact(p["url"], secrets), "chars": p["chars"], "error": p["error"]} for p in found]
+
+
+def _with_commands(copy, calls):
+    """Lift brief 1, row 4: "commands" for the checker's facts line when a build call of the task ran with commands on
+    (its abilities, as it ran); else the copy kind as it was."""
+    if copy is True and any("commands" in ((log.call_abilities_of(c) or {}).get("on") or []) for c in calls):
+        return "commands"
+    return copy
+
+
+def cmd_commands(words, *, add=None, remove=None, out=print):
+    """`sr commands domains [--add <host> | --remove <host>] [--json]` (lift brief 1, row 4; rules 2.60, Commands): the
+    sites a builder's commands may reach, with each change kept with its time. Exit 0 (listed, or changed as asked), or 2
+    refused with nothing written: `bad_domain` (a scheme, a port, a path, `*`, an IP address, `localhost`, no dot) or
+    `usage`."""
+    if words != ["domains"] or (add is not None and remove is not None):
+        receipt.mark(out, code="usage")
+        out("Usage: sr commands domains [--add <host> | --remove <host>] [--json]")
+        return 2
+    if add is not None or remove is not None:
+        try:
+            found, changed = sandbox_settings.change(add=add, remove=remove)
+        except ValueError as e:
+            receipt.mark(out, code="bad_domain")
+            out(f"Refused: {add if add is not None else remove}: {e}. Nothing was written.")
+            return 2
+        except settings.SettingsError as e:
+            receipt.mark(out, code="setup")
+            out(f"Refused: {e}. Nothing was written.")
+            return 2
+        verb = "added" if add is not None else "removed"
+        out(f"{add if add is not None else remove} {verb}." if changed else "Already as asked; nothing was written.")
+    found = sandbox_settings.domains()
+    changes = settings.read().get(sandbox_settings.CHANGES_KEY) or []
+    receipt.attach(out, domains=found, changes=changes)
+    out("Commands may reach: " + (", ".join(found) if found else "no site"))
+    return 0
+
+
+def _auto_commands_words():
+    """Lift brief 1, row 4 (the grill's Q4): Auto's dry run says whether its steps' builds run commands, read from the
+    proof as it stands (the dry run never runs a check): "commands on", "commands on once …", or "commands off: <why>"."""
+    ok, why = roles.proven("claude", "commands", _probe_data(), _installed_versions())
+    if ok:
+        return "commands on"
+    if why.endswith("hasn't run yet"):
+        return "commands on once Claude's commands check passes (it runs itself before the first step's build)"
+    return f"commands off: {why}"
+
+
+def _less_line_for(call):
+    """`sr show`'s line for a call that ran with less than its role allows (lift brief 1, row 3), or None."""
+    return roles.less_line(log.call_abilities_of(call))
 
 
 def _choice_columns(choice):
@@ -4910,7 +5441,7 @@ def _choice_columns(choice):
 
 def _call_failed(conn, task_id, call_id, kind, agent, error, secrets, out, *, stage=None, role=None,
                  reason_code=None, searching=None, context=None, memory=None, served=None, resume_of=None, deps=None,
-                 sent_at=None, choice=None):
+                 sent_at=None, choice=None, abilities=None, answer=None):
     """A call that failed or couldn't be made, logged as a failed call row with its reason code
     (plan_limit, or none). The task fails when it was the first call; otherwise the row lets the
     loop (or the relay runner) end in the right row. Since build brief 7 a failed first call leaves
@@ -4919,12 +5450,232 @@ def _call_failed(conn, task_id, call_id, kind, agent, error, secrets, out, *, st
     with _hold_interrupts():
         log.add_call(conn, call_id, task_id, kind, agent, status="failed", text=error, stage=stage, role=role,
                      reason_code=reason_code, search=_search_record(searching), context=context, memory=memory, served=served,
-                     resume_of=resume_of, sent_at=sent_at, **_choice_columns(choice))
+                     resume_of=resume_of, sent_at=sent_at, abilities=abilities, **_choice_columns(choice),
+                     commands=_commands_record(conn, task_id, answer, secrets, agent) if answer is not None else None,
+                     page_reads=_page_reads_record(answer, secrets) if answer is not None else None)
     if reason_code == models.CREDITS:  # brief 33.3 (decision 6): the stop that turns Fable off
         _credits_stop(task_id, out)
     if kind == "do" and not _takes_over(deps):
         return _fail(conn, task_id, error, secrets, out)
     return None
+
+
+# ---------- connectors (the connector brief, rows 5 and 6): intake, the plan call, the read round ----------
+
+def _connector_limits():
+    return {"calls": settings.connector_setting("connector_calls_max")[0],
+            "data": settings.connector_setting("connector_data_max")[0],
+            "code": settings.connector_setting("connector_code_max")[0]}
+
+
+def _connectors_at_intake(names, config, out):
+    """The task's connectors as of intake ({name: {"tools": {tool: snapshot}}}), None without `--connector`, or False
+    refused with nothing written: a name twice (`usage`), unknown (`bad_connector`), down (`connector_down`, its check
+    run now, never cached), or with no tool allowed (`connector_refused`). Each allowed tool keeps its kind, its
+    description and its hash as allowed, the server's read-only mark, its input schema and an auto tool's pins, so a
+    mid-task change in the file never changes a running task."""
+    if not names:
+        return None
+    names = list(names)
+    if len(set(names)) != len(names):
+        receipt.mark(out, code="usage")
+        out("Refused: a connector goes once per task (--connector <name> once each). Nothing was logged or sent.")
+        return False
+    secrets, found = _secrets(config), {}
+    for name in names:
+        try:
+            record = connectors.check(name, env_path=ENV_PATH, run_folder=DB_PATH.parent / runs.FOLDER_NAME)
+            entry = connectors.load()["connectors"][name]
+        except connectors.Refused as e:
+            receipt.mark(out, code=e.code)
+            out(f"Refused: {safety.one_line(e.why)}. Nothing was logged or sent.")
+            return False
+        if record["state"] == "down":
+            receipt.mark(out, code="connector_down")
+            out(f"Refused: the connector {name} is down: {safety.one_line(record['why'], secrets)}. Nothing was logged or "
+                "sent.")
+            return False
+        if record.get("drift"):
+            out(f"{name}: its tools changed since they were allowed ({'; '.join(record['drift'])}); a changed tool stays "
+                f"off until `sr connectors tools {name} --allow` again.")
+        live = {t["name"]: t for t in record.get("live") or []}
+        tools = {}
+        for tool_name, t in sorted((entry.get("tools") or {}).items()):
+            if t.get("kind") == "off" or tool_name not in live:
+                continue
+            tools[tool_name] = {"kind": t["kind"], "description_sha256": t.get("description_sha256"),
+                                "read_only": bool(t.get("read_only")),
+                                "description": safety.redact(live[tool_name].get("description") or "", secrets),
+                                "input_schema": live[tool_name].get("inputSchema") or {},
+                                **({"pins": t["pins"]} if t.get("pins") else {})}
+        if not tools:
+            receipt.mark(out, code="connector_refused")
+            out(f"Refused: the connector {name} has no tool allowed (sr connectors tools {name} --allow <tool>=read). "
+                "Nothing was logged or sent.")
+            return False
+        found[name] = {"tools": tools}
+    return found
+
+
+def _chatgpt_can(deps):
+    found = getattr(deps, "available", None)
+    return getattr(deps, "chatgpt", None) is not None and (found is None or found("chatgpt").available)
+
+
+def _connector_plan_call(conn, task, call_id, agent, deps, secrets, out, *, resume_of=None, reask=False):
+    """One plan call (kind `tools`): the router notes, the task, the allowed tools and the form; nothing else."""
+    snap = log.connectors_of(task)
+    lead, record = notes.for_call(rounds.log_folder(conn), task, agent, kind=toolplan.CALL_KIND)
+    builder = toolplan.reask_prompt if reask else toolplan.prompt
+    prompt = builder(task["task"], snap, _connector_limits(), lead=lead)
+    rounds.keep_prompt(conn, task["task_id"], call_id, toolplan.CALL_KIND, agent, prompt, secrets)
+    sender = _send_claude if agent == "claude" else _send_chatgpt
+    return sender(conn, task, call_id, toolplan.CALL_KIND, prompt, deps, secrets=secrets, out=out,
+                  context={"notes": record} if lead else None, resume_of=resume_of)
+
+
+def _connector_round(conn, task_id, deps, secrets, out):
+    """Before the build (the connector brief, rows 5 and 6): whatever of the plan round is missing, never a part twice.
+    The plan call (Claude), its one contract re-ask, its one takeover by ChatGPT when it stops; then the planned calls
+    logged (allowed, refused, left out) and the reads run. None: the build goes on; `_TOOK`: a call was made and the
+    loop goes round; an exit code: the task ended or came back here."""
+    task = log.get_task(conn, task_id)
+    if task is None or task["status"] not in ("queued", "sent"):
+        return None
+    snap = log.connectors_of(task)
+    if not snap:
+        return None
+    if log.connector_calls_for(conn, task_id):  # the plan was read and logged once: only reads may be left
+        return _connector_reads(conn, task, deps, secrets, out)
+    calls = log.calls_for(conn, task_id)
+    tools_calls = [c for c in calls if c["kind"] == toolplan.CALL_KIND]
+    last = tools_calls[-1] if tools_calls else None
+    if last is None:
+        code = _connector_plan_call(conn, task, f"{task_id}-tools", "claude", deps, secrets, out)
+        return _TOOK if code is None else code
+    if last["status"] != "done":
+        why = safety.one_line((last["text"] or "the call failed").strip(), secrets)[:300]
+        if (takeover.code_of(last) in takeover.COVERED and not takeover.is_takeover(last) and not takeover.used(calls)
+                and last["agent"] == "claude" and _chatgpt_can(deps)):
+            out(f"Tools · Claude stopped ({why}); ChatGPT takes the plan call over, once.")
+            code = _connector_plan_call(conn, task, takeover.call_id(last["call_id"]), "chatgpt", deps, secrets, out,
+                                        resume_of=last["call_id"])
+            return _TOOK if code is None else code
+        if last["reason_code"] == state.PROCESS_ENDED:
+            return None
+        return _fail(conn, task_id, f"the connector plan call stopped: {why}", secrets, out)
+    reading = toolplan.read(last["text"], snap, _connector_limits())
+    if not reading.ok:
+        if not any(c["call_id"].endswith(toolplan.REASK) for c in tools_calls):
+            out(f"The plan call missed its contract ({reading.why}); re-asked once.")
+            code = _connector_plan_call(conn, task, f"{task_id}{toolplan.REASK}", last["agent"], deps, secrets, out,
+                                        reask=True)
+            return _TOOK if code is None else code
+        why = f"returned: the connector plan call missed its contract after the re-ask ({reading.why}); nothing was fetched"
+        with _hold_interrupts():
+            log.set_returned(conn, task_id, why, reason_code="contract_miss")
+        receipt.mark(out, code="contract_miss")
+        out(f"{task_id} {why}. Send it again.")
+        return 4
+    if reading.none:
+        return None
+    with _hold_interrupts():
+        for p in reading.planned:
+            log.add_connector_call(conn, task_id, p.connector, p.tool, p.kind, p.args, state=p.state, why=p.why)
+    allowed = sum(1 for p in reading.planned if p.state == "allowed")
+    out(f"Connectors: {allowed} call(s) planned" + "".join(
+        f"; {p.connector} {p.tool} {p.state.replace('_', ' ')}: {p.why}" for p in reading.planned if p.state != "allowed"))
+    return _connector_reads(conn, log.get_task(conn, task_id), deps, secrets, out)
+
+
+def _drafts(task, kind, role=None):
+    """The connector brief (row 9): the `## Drafts` form line on a prompt whose result can be delivered, on a task with a
+    write or auto tool; "" on every other prompt, so a task with no connector is byte for byte as before."""
+    return f"\n\n{connread.DRAFTS_LINE}" if connread.asks_drafts(task, kind, role) else ""
+
+
+def _connector_writes(conn, task_id, secrets, out):
+    """Row 9: the one write round, after a passed or fixed check (connread.writes). A failed write never fails the task."""
+    task = log.get_task(conn, task_id)
+    if task is None or not log.connectors_of(task):
+        return
+    connread.writes(conn, task, env_path=ENV_PATH, secrets=secrets, out=out)
+
+
+def cmd_connectors_write(conn, words, *, run=None, skip=None, secrets=(), out=print):
+    """`sr connectors write <task> --run <k> | --skip <k>` (row 9): the owner's click on one waiting write, the exact
+    call as it was built and logged. Exit 0, or 2 refused (`wrong_state`, `usage`) with nothing sent."""
+    if len(words) != 1 or (run is None) == (skip is None):
+        receipt.mark(out, code="usage")
+        out("Refused: sr connectors write <task> --run <k> | --skip <k>. Nothing was sent.")
+        return 2
+    row, why, code = log.find_task(conn, str(words[0]))
+    if row is None:
+        receipt.mark(out, code=code or "unknown_task")
+        out(f"Refused: {safety.one_line(why or 'no such task')}. Nothing was sent.")
+        return 2
+    receipt.mark(out, task_id=row["task_id"])
+    k = run if run is not None else skip
+    found = next((r for r in log.connector_calls_for(conn, row["task_id"]) if r["k"] == k), None)
+    if found is None or found["state"] != "waiting":
+        receipt.mark(out, code="wrong_state")
+        out(f"Refused: #{row['n']} has no write {k} waiting (it is {found['state'] if found else 'not there'}). "
+            "Nothing was sent.")
+        return 2
+    if skip is not None:
+        log.finish_connector_call(conn, row["task_id"], k, state="skipped", why="skipped by you")
+        out(f"#{row['n']}: write {k} skipped.")
+        return 0
+    connread.make_write(conn, row, found, env_path=ENV_PATH, secrets=secrets, out=out)
+    done = next(r for r in log.connector_calls_for(conn, row["task_id"]) if r["k"] == k)
+    out(f"#{row['n']}: write {k} {done['state']}" + (f" ({done['result_id']})" if done["result_id"] else "")
+        + (f": {done['why']}" if done["why"] else "") + ".")
+    out(connread.RISK_LINE)
+    return 0
+
+
+def _connector_reads(conn, task, deps, secrets, out):
+    """Row 6: the read round (connread.run_reads): each allowed read, once, in plan order. A Grok doer whose prompt the
+    block would push past its limit comes back `too_long`, as a task built from an earlier result does: the block is
+    never cut."""
+    if any(r["state"] == "allowed" and r["kind"] == "read" for r in log.connector_calls_for(conn, task["task_id"])):
+        connread.run_reads(conn, task, env_path=ENV_PATH, secrets=secrets, out=out)
+    if task["agent"] == "grok" and not any(c["kind"] == "do" for c in log.calls_for(conn, task["task_id"])):
+        prompt = _plan_call(task, checking.Step("do"))[3]
+        block = connread.render(conn, task)
+        most = settings.grok_prompt_limit()[0]
+        if block and len(prompt) + 2 + len(block) > most:
+            why = (f"returned: too long for grok: with the connector data its prompt would be "
+                   f"{len(prompt) + 2 + len(block):,} characters ({len(prompt):,} without it); grok's limit is {most:,}, "
+                   "and connector data is never cut to fit")
+            with _hold_interrupts():
+                log.set_returned(conn, task["task_id"], why, reason_code="too_long")
+            receipt.mark(out, code="too_long")
+            out(f"{task['task_id']} {why}.")
+            return 4
+    return None
+
+
+def _swap_sentence(conn, task, call_id, kind, role, agent, prompt, versus=False):
+    """Cleanup 3, row 3 (L2-2): (the prompt with its build paragraph's commands form, None), or (the prompt as built, the
+    FileCallError) when the paragraph wasn't found once (`filecalls.with_commands`): never silent."""
+    try:
+        return filecalls.with_commands(conn, task, call_id, kind, role, agent, prompt, versus=versus), None
+    except filecalls.FileCallError as e:
+        return prompt, e
+
+
+def _as_sent(conn, task, call_id, original, prompt, refused, call, secrets):
+    """Cleanup 3, row 3: a swap that missed makes the call one that fails before anything is sent, so the task stops as
+    any failed call does; otherwise (Q-A) the prompt as sent, when the sender added a line, is written over the file its
+    first save wrote (`rounds.rekeep_prompt`)."""
+    if refused is not None:
+        def never_sent(*args, **kwargs):
+            raise refused
+        return never_sent
+    if prompt != original:
+        rounds.rekeep_prompt(conn, task["task_id"], call_id, prompt, secrets)
+    return call
 
 
 def _send_claude(conn, task, call_id, kind, prompt, deps, *, secrets, out, web_search="disabled", files=(),
@@ -4935,14 +5686,39 @@ def _send_claude(conn, task, call_id, kind, prompt, deps, *, secrets, out, web_s
     choice = _choice_for(task, "claude", call_id, kind, stage, role, deps)  # brief 33.3 (decision 1): the model
     worker = functools.partial(deps.worker, choice=choice)
     call = functools.partial(worker, search=True) if searching == search.ALLOWED else worker
+    original, refused = prompt, None  # Cleanup 3, row 3: the prompt as built, and a sentence swap that missed
     if versusfiles.active(task) and kind in log.STAGE_KINDS:  # brief 29.1 (decision 9): its candidate's copy
         preset = _versus_preset(task, deps)
         build = preset.stage(stage).review_of is None
+        commands = build and _ability_on(task, kind, role, "commands", COMMANDS_READY)  # lift brief 1: a candidate builds
+        pages = build and _ability_on(task, kind, role, "pages", PAGES_READY)
+        domains = _task_domains(conn, task) if commands else ()
+        if commands:
+            prompt, refused = _swap_sentence(conn, task, call_id, kind, role, "claude", prompt, versus=True)
+            prompt = f"{prompt}\n\n{checking.commands_line(domains)}"
+        if pages:  # lift brief 1, row 6
+            prompt = f"{prompt}\n\n{checking.PAGES_LINE}"
         call = versusfiles.claude_wrap(conn, task, call_id, versusfiles.slot_of(preset, stage), worker, write=build,
-                                       search=searching == search.ALLOWED, secrets=secrets, out=out)
-    elif filecalls.in_copy(task, kind, role, "claude"):  # brief 28 (decision 3): in the copy, its file tools, no command
+                                       search=searching == search.ALLOWED, secrets=secrets, out=out, commands=commands,
+                                       pages=pages, domains=domains)
+    elif filecalls.in_copy(task, kind, role, "claude"):  # brief 28 (decision 3): in the copy, its file tools
+        # lift brief 1, rows 4 and 6: a builder's commands and page reads, each on only when its proof holds (the check
+        # runs itself first when this Claude Code has none)
+        commands = _ability_on(task, kind, role, "commands", COMMANDS_READY)
+        pages = _ability_on(task, kind, role, "pages", PAGES_READY)
+        helpers = _subagents_for(task, kind, role)  # lift brief 3, row 4
+        domains = _task_domains(conn, task) if commands else ()
+        if commands:
+            prompt, refused = _swap_sentence(conn, task, call_id, kind, role, "claude", prompt)
+            prompt = f"{prompt}\n\n{checking.commands_line(domains)}"
+        if pages:  # lift brief 1, row 6
+            prompt = f"{prompt}\n\n{checking.PAGES_LINE}"
+        if helpers:
+            prompt = f"{prompt}\n\n{checking.subagents_line(helpers)}"
         call = filecalls.wrap(conn, task, call_id, kind, role, worker, search=searching == search.ALLOWED,
-                              secrets=secrets, out=out)
+                              secrets=secrets, out=out, commands=commands, pages=pages, domains=domains,
+                              subagents=helpers)
+    call = _as_sent(conn, task, call_id, original, prompt, refused, call, secrets)
     return _send_local(conn, task, call_id, kind, prompt, deps, "claude", call, secrets=secrets, out=out,
                        files=files, stage=stage, role=role, searching=searching, context=context, memory=memory,
                        resume_of=resume_of, choice=choice)
@@ -4978,14 +5754,93 @@ def _send_chatgpt(conn, task, call_id, kind, prompt, deps, *, secrets, out, web_
                             searching=searching, context=context, memory=memory, resume_of=resume_of, deps=deps)
     choice = _choice_for(task, "chatgpt", call_id, kind, stage, role, deps)  # brief 33.3 (decision 1): the model
     call = functools.partial(deps.chatgpt, web_search=web_search, choice=choice)
+    original, refused = prompt, None  # Cleanup 3, row 3: the prompt as built, and a sentence swap that missed
+    if not versusfiles.active(task) and filecalls.reads(kind, role, "chatgpt") and filecalls.active(task):
+        prompt = f"{prompt}\n\n{checking.JUDGE_SHELL_LINE}"  # lift brief 2, row 7 (C2): its read-only shell in the copy
+        worker = _codex_streamed(conn, task_id, functools.partial(getattr(deps, "chatgpt_copy", None)
+                                                                  or chatgpt_worker.in_copy, model=choice.model,
+                                                                  choice=choice), secrets)
+        call = filecalls.wrap(conn, task, call_id, kind, role, worker, search=False, secrets=secrets, out=out,
+                              agent="chatgpt")
+    elif not versusfiles.active(task) and filecalls.in_copy(task, kind, role, "chatgpt"):  # lift brief 2, row 4: in its
+        domains = _task_domains(conn, task)  # copy, under Codex's sandbox, once its build check passed (the prompt's
+        prompt, refused = _swap_sentence(conn, task, call_id, kind, role, "chatgpt", prompt)  # blocks read the same
+        prompt = f"{prompt}\n\n{checking.codex_commands_line(domains)}"  # proof); its commands are always on
+        worker = _codex_streamed(conn, task_id, functools.partial(getattr(deps, "chatgpt_copy", None)
+                                                                  or chatgpt_worker.in_copy, model=choice.model,
+                                                                  choice=choice), secrets)
+        call = filecalls.wrap(conn, task, call_id, kind, role, worker,
+                              search=web_search == "live" and "web" in task.keys() and bool(task["web"]),
+                              secrets=secrets, out=out, commands=True, domains=domains, agent="chatgpt")
+    elif not versusfiles.active(task) and filecalls.active(task) and filecalls.views(kind, role, "chatgpt"):
+        call = filecalls.wrap(conn, task, call_id, kind, role, call, secrets=secrets, out=out, agent="chatgpt",
+                              view=True)  # lift brief 2, row 5: before its build check passed, from the file view
     if kind in log.STAGE_KINDS and versusfiles.active(task):  # brief 29.1 (decision 9): the router writes its files
         preset = _versus_preset(task, deps)
         if versusfiles.builds_from_view(task, preset.stage(stage), "chatgpt"):
             call = versusfiles.view_wrap(conn, task, call_id, versusfiles.slot_of(preset, stage), call, secrets=secrets,
                                          out=out)
+        elif preset.stage(stage).review_of is not None and filecalls.reads(kind, role, "chatgpt"):  # lift brief 2, row 7:
+            prompt = f"{prompt}\n\n{checking.JUDGE_SHELL_LINE}"  # its review reads the reviewed candidate's copy
+            worker = _codex_streamed(conn, task_id, functools.partial(getattr(deps, "chatgpt_copy", None)
+                                                                      or chatgpt_worker.in_copy, model=choice.model,
+                                                                      choice=choice), secrets)
+            call = versusfiles.claude_wrap(conn, task, call_id, versusfiles.slot_of(preset, stage), worker, write=False,
+                                           secrets=secrets, out=out)
+        elif versusfiles.builds_in_copy(task, preset.stage(stage), "chatgpt"):  # lift brief 2, row 4: its own copy
+            domains = _task_domains(conn, task)
+            prompt, refused = _swap_sentence(conn, task, call_id, kind, role, "chatgpt", prompt, versus=True)
+            prompt = f"{prompt}\n\n{checking.codex_commands_line(domains)}"
+            worker = _codex_streamed(conn, task_id, functools.partial(getattr(deps, "chatgpt_copy", None)
+                                                                      or chatgpt_worker.in_copy, model=choice.model,
+                                                                      choice=choice), secrets)
+            call = versusfiles.claude_wrap(conn, task, call_id, versusfiles.slot_of(preset, stage), worker, write=True,
+                                           secrets=secrets, out=out, commands=True, domains=domains, agent="chatgpt")
+    call = _as_sent(conn, task, call_id, original, prompt, refused, call, secrets)
     return _send_local(conn, task, call_id, kind, prompt, deps, "chatgpt", call, secrets=secrets, out=out, files=files,
                        stage=stage, role=role, searching=searching, context=context, memory=memory, resume_of=resume_of,
                        choice=choice)
+
+
+STREAM_NAME = "{order:02d}-stream-chatgpt.ndjson"
+
+
+def _keep_codex_stream(conn, task_id, found, secrets):
+    """Lift brief 3, row 2 (the owner's decision 2): a ChatGPT call in its copy, done or failed, keeps Codex's raw
+    `--json` stream, redacted, beside the call's commands file (`tasks/<task_id>/<NN>-stream-chatgpt.ndjson`, the same
+    <NN>, owner-only), and its served record names it, as Cursor's is kept. Nothing when Codex never ran (no stream: a
+    refusal, a process that couldn't start) or the call has no served record; a text call never has one (no --json).
+    Returns the name, or None."""
+    stream, served = getattr(found, "stream", None), getattr(found, "served", None)
+    if not stream or not isinstance(served, dict) or conn is None:
+        return None
+    folder = rounds.log_folder(conn)
+    if folder is None:
+        return None
+    target = folder / rounds.FOLDER / task_id
+    for d in (target.parent, target):
+        d.mkdir(mode=0o700, exist_ok=True)
+        os.chmod(d, 0o700)
+    name = STREAM_NAME.format(order=len(log.calls_for(conn, task_id)) + 1)
+    fd = os.open(target / name, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        os.fchmod(f.fileno(), 0o600)
+        f.write(safety.redact(stream, secrets))
+    served["stream"] = f"{rounds.FOLDER}/{task_id}/{name}"
+    return served["stream"]
+
+
+def _codex_streamed(conn, task_id, worker, secrets):
+    """`worker` (a ChatGPT call in its copy) with its stream kept, done or failed (`_keep_codex_stream`)."""
+    def call(*args, **kwargs):
+        try:
+            answer = worker(*args, **kwargs)
+        except Exception as e:
+            _keep_codex_stream(conn, task_id, e, secrets)
+            raise
+        _keep_codex_stream(conn, task_id, answer, secrets)
+        return answer
+    return call
 
 
 def _keep_stream(task_id, call_id, found, secrets):
@@ -5034,6 +5889,14 @@ def _send_cursor(conn, task, call_id, kind, prompt, deps, *, secrets, out, web_s
         _keep_stream(task_id, call_id, found, secrets)
         return found
 
+    if filecalls.active(task) and not versusfiles.active(task) and filecalls.views(kind, role, "cursor"):
+        call = filecalls.wrap(conn, task, call_id, kind, role, call, secrets=secrets, out=out, agent="cursor",
+                              view=True)  # lift brief 2, row 5: Cursor builds from the file view, the router writes
+    elif kind in log.STAGE_KINDS and versusfiles.active(task):
+        preset = _versus_preset(task, deps)
+        if versusfiles.builds_from_view(task, preset.stage(stage), "cursor"):
+            call = versusfiles.view_wrap(conn, task, call_id, versusfiles.slot_of(preset, stage), call, secrets=secrets,
+                                         out=out, agent="cursor")
     return _send_local(conn, task, call_id, kind, prompt, deps, "cursor", call, secrets=secrets, out=out, files=(),
                        stage=stage, role=role, searching=None, context=context, memory=memory, choice=choice)
 
@@ -5287,6 +6150,7 @@ def _finish(conn, task, step, secrets, out, hindsight=None):
     if _mode(row) == "plan":  # brief 33.1 (decision 9): the plan kept, and docs/PLAN.md written into its copy
         _plan_written(conn, row, out)
     filecalls.deliver(conn, task_id, out)  # brief 28 (decision 10): a change waits to land, before any entry
+    _connector_writes(conn, task_id, secrets, out)  # the connector brief (row 9): after a passed or fixed check only
     _project_entry(conn, task_id, out)  # rules v2.25: the entry (or the failed line) after the result is shown
     _tick_delivered(conn, task_id, out)  # brief 33.1 (decision 14): a step delivered with no change, its own commit
     _memory_store(conn, task_id, out, hindsight=hindsight, secrets=secrets)  # rules v2.27: the retain, beside it
@@ -5654,6 +6518,7 @@ def _fail(conn, task_id, error, secrets, out):
     except log.StateError:
         out(f"{task_id} is already {_status_text(log.get_task(conn, task_id))}.")
     out(f"{task_id} failed: {safety.for_terminal(error, secrets)}")
+    filecalls.after_fail(conn, task_id, out=out)  # Cleanup 3, row 2: a fail with no change loses its copy
     _project_entry(conn, task_id, out)  # rules v2.25: the failed line
     return 1
 
@@ -6603,6 +7468,12 @@ def _show_history(conn, row, secrets, out, pins=None):
             limit = f", limit {call['time_limit']} s" if "time_limit" in call.keys() and call["time_limit"] else ""
             effort = f", effort {call['effort']}" if "effort" in call.keys() and call["effort"] else ""
             out(f"  model: {asked}{arrow}{limit}{effort}")
+        stream = (log.served_of(call) or {}).get("stream") if call["agent"] == "chatgpt" else None
+        if stream:  # lift brief 3, row 2: ChatGPT's raw stream of a copy call
+            out(f"  raw stream: {stream}")
+        less = _less_line_for(call)  # lift brief 1, row 3: a call that ran with less than its role allows
+        if less:
+            out(f"  {less}")
         record = log.search_of(call)
         if record is not None:
             out(f"  {_search_text(record)}")
@@ -8130,7 +9001,8 @@ def cmd_chat(words, *, conn, as_json=False, out=print):
     return 0
 
 
-def cmd_memory(words, *, request, environ, home, popen, sleep, clock, kill, db_path=None, secrets=(), ask=None, out=print):
+def cmd_memory(words, *, request, environ, home, popen, sleep, clock, kill, db_path=None, secrets=(), ask=None, yes=False,
+               out=print):
     """`sr memory start|stop|status|rebuild` (rules v2.27, Memory; build brief 19, phases A and D): Hindsight as a
     process the owner starts and stops, and the bank reloaded from the log. `request` is the HTTP function (main passes
     requests.request), `popen`, `sleep`, `clock` and `kill` the process tools (main passes the real ones); tests pass
@@ -8152,6 +9024,8 @@ def cmd_memory(words, *, request, environ, home, popen, sleep, clock, kill, db_p
         return _memory_switch(verb, client, environ=environ, home=home, popen=popen, sleep=sleep, clock=clock, kill=kill,
                               db_path=db_path, secrets=secrets, out=out)
     if verb == "rebuild":
+        if yes:  # 2.60 (Memory, "When"; lift brief 1, rider 42): --yes answers its y/N, so it runs without a terminal
+            ask = lambda question: "y"  # noqa: E731
         return _memory_rebuild(client, db_path=db_path, secrets=secrets, ask=ask, out=out)
     if verb == "status" and settings.memory_problem():  # the memory brief (fix 1): the bad setting first, never its value
         out(f"memory: {settings.memory_problem()}; sr memory on sets it to auto")
@@ -8377,7 +9251,8 @@ def cmd_status(*, roster, as_json=False, out=print, now=None):
                            memory_installed=memory_server.paths(Path.home())["binary"].exists(),  # brief 27
                            rules_path=status.rules_file(ROOT), log_version=log.file_version(DB_PATH),
                            send_paths=tuple(SENDERS), contracts=relay.CONTRACTS, roles=relay.ROLES, verdicts=relay.VERDICTS,
-                           run_folder=DB_PATH.parent / runs.FOLDER_NAME)  # brief 31 (D): Test and Run records beside the log
+                           run_folder=DB_PATH.parent / runs.FOLDER_NAME,  # brief 31 (D): Test and Run records beside the log
+                           env_path=ENV_PATH)  # the connector brief (row 7): whether each connector's key is set
     finally:
         if conn is not None:
             conn.close()
@@ -8414,7 +9289,8 @@ def grok_limit_line():
 
 
 def cmd_probe(*, model, config, environ, home, login=None, run=subprocess.run, claude_check=None, web_files_check=None,
-              cursor_check=None, files_check=None, out=print):
+              cursor_check=None, files_check=None, commands_check=None, pages_check=None, subagents_check=None,
+              out=print):
     """One real Codex run that must fail to read .env, list the home folder or write a file; then
     (`claude_check`, which main always passes; build brief 8) one real Claude run with the search
     command, which must search and do nothing else. Nothing is logged. Exit 0 when both pass, 1 when
@@ -8499,6 +9375,24 @@ def cmd_probe(*, model, config, environ, home, login=None, run=subprocess.run, c
             out(f"claude files: FAILED \u2014 {failed.name}" + (f" ({failed.detail})" if failed.detail else "")
                 + "; file mode off on this version")
         ok = ok and found.passed
+    for key, label, check, off in (("claude_commands", "commands", commands_check, "commands off on this version"),
+                                   ("claude_pages", "page reads", pages_check, "page reads off on this version"),
+                                   ("claude_subagents", "sub-agents", subagents_check,  # lift brief 3, row 3
+                                    "sub-agents off on this version")):
+        if check is None:  # lift brief 1, rows 4 and 6: Claude's commands and page-read checks, each its own pass
+            continue
+        found = check()
+        found_json[key] = _probe_json(found, found.claude_version)
+        out(f"Probed claude {label}: claude {found.claude_version}, model {claude_worker.WORKER_MODEL}, {found.seconds:.0f} s")
+        for c in found.checks:
+            out(f"  {'ok  ' if c.ok else 'FAIL'}  {c.name}" + (f" ({c.detail})" if c.detail else ""))
+        probes.record_key(PROBE_STATE, key, found)
+        if found.passed:
+            out(f"claude {label}: passed (version {found.claude_version})")
+        else:
+            failed = found.first_failure
+            out(f"claude {label}: FAILED \u2014 {failed.name}" + (f" ({failed.detail})" if failed.detail else "") + f"; {off}")
+        ok = ok and found.passed
     if cursor_check is not None:  # build brief 20 (rules v2.28, Cursor; the owner's change 3): the canaries (three since brief 32, R0), when needed
         cursor = cursor_check()
         found_json["cursor"] = ({"passed": True, "version": cursor.standing, "checks": [], "standing": True}
@@ -8532,12 +9426,14 @@ def _notes_lines(found):
     shown = " · ".join(f"{title} {chars[key]:,}" for key, title in notes.SECTIONS)
     limit = settings.grok_prompt_limit()[0]
     state = found.state if found.problem is None else f"invalid: {found.problem}"
-    return [f"Sections (characters): {shown}",
-            f"Total {found.total:,} of {notes.max_chars():,} characters · Grok's share {found.grok_share:,} of its "
-            f"{limit:,} ({notes.GROK_SHARE_LINE}) · {state} · hash {found.hash}"]
+    lines = [f"Pieces (characters, each at most {notes.piece_max():,}): {shown}",
+             f"Grok's share {found.grok_share:,} of its {limit:,} ({notes.GROK_SHARE_LINE}) · {state} · hash {found.hash}"]
+    if chars.get("grok", 0) > notes.GROK_WARN:
+        lines.append(notes.GROK_WARNING)
+    return lines
 
 
-def cmd_notes(words, *, text=None, expect=None, as_json=False, secrets=(), out=print):
+def cmd_notes(words, *, text=None, expect=None, as_json=False, piece=None, secrets=(), out=print):
     """Brief 30 (decision 8): `sr notes` prints the router notes (the default while there is no local file) with each
     section's characters, the total, the cap, the state and the hash; `--json` gives the same with the text. `sr notes
     save [--expect <hash>] -- <text>` checks the whole file as decision 2 does and writes it whole (temp file, rename, mode
@@ -8549,32 +9445,44 @@ def cmd_notes(words, *, text=None, expect=None, as_json=False, secrets=(), out=p
             out("Refused: sr notes prints the notes; to save them: sr notes save [--expect <hash>] -- '<the notes>'. "
                 "Nothing was written.")
             return 2
-        found = notes.read(secrets)
+        if piece is not None and piece not in notes.PIECE_FILES:
+            receipt.mark(out, code="usage", command=True)
+            out(f"Refused: --piece is one of {', '.join(notes.PIECE_FILES)}. Nothing was written.")
+            return 2
+        found = notes.read(secrets, lock_folder=DB_PATH.parent / runs.FOLDER_NAME)
+        texts = {key: (found.sections or {}).get(key) or "" for key, _ in notes.SECTIONS}
         if as_json:
-            receipt.deliver(out, {"api_version": jsonview.API_VERSION, "notes": {**notes.view(found), "text": found.text,
-                                                                                 "path": notes.DEFAULT_NAME if found.default
-                                                                                 else notes.NAME}})
+            doc = {**notes.view(found), "path": notes.PIECES_NAME,
+                   "texts": {piece: texts[piece]} if piece else texts, "text": texts[piece] if piece else found.text}
+            receipt.deliver(out, {"api_version": jsonview.API_VERSION, "notes": doc})
             return 0
-        out(f"Router notes: {notes.DEFAULT_NAME + ' (the default: no ' + notes.NAME + ' yet)' if found.default else notes.NAME}")
-        out(safety.for_terminal(found.text, secrets) if found.text else "(empty)")
+        out(f"Router notes: {notes.PIECES_NAME}" + (f" (imported from {notes.NAME} on {found.imported_at})"
+                                                     if found.imported_at else ""))
+        for key, title in notes.SECTIONS:
+            if piece and key != piece:
+                continue
+            out(f"--- {title} ({notes.PIECE_FILES[key]}, {len(texts[key]):,} of {notes.piece_max():,} characters, "
+                f"{notes.digest(texts[key])}) ---")
+            out(safety.for_terminal(texts[key], secrets) if texts[key] else "(empty)")
         for line in _notes_lines(found):
             out(line)
         return 0
-    if words != ["save"] or text is None:
+    if words != ["save"] or text is None or piece is None:
         receipt.mark(out, code="usage", command=True)
-        out("Refused: sr notes save [--expect <hash>] -- '<the notes>' (the whole file, one argument in quotes). "
-            "Nothing was written.")
+        out("Refused: sr notes save --piece <piece> [--expect <hash>] -- '<the piece>' (one argument in quotes; the "
+            f"pieces are {', '.join(notes.PIECE_FILES)}). Nothing was written.")
         return 2
     try:
-        found = notes.save(text, expect=expect, secrets=secrets, lock_folder=DB_PATH.parent / runs.FOLDER_NAME)
+        found = notes.save(text, piece=piece, expect=expect, secrets=secrets, lock_folder=DB_PATH.parent / runs.FOLDER_NAME)
     except notes.Refused as e:
         receipt.mark(out, code=e.code, command=True)
         where = f" Fix it in {notes.WHERE}." if e.code != "notes_changed" else ""
         out(f"Refused: {safety.one_line(e)}. Nothing was written.{where}")
         return 2
     receipt.attach(out, notes=notes.view(found))
-    out(f"Saved the router notes ({notes.NAME}): {found.total:,} characters of {notes.max_chars():,}; they go with "
-        "every task from the next one on.")
+    chars = len((found.sections or {}).get(piece) or "")
+    out(f"Saved the router notes' {dict(notes.SECTIONS)[piece]} piece ({notes.PIECES_NAME}{notes.PIECE_FILES[piece]}): "
+        f"{chars:,} characters of {notes.piece_max():,}; it goes with every task from the next one on.")
     for line in _notes_lines(found):
         out(line)
     return 0
@@ -8675,6 +9583,7 @@ def _can_ask():
 
 WEB_REFUSAL = "--web is for a routed task with files"  # rules v2.22: refused on every other command
 NO_FILES_REFUSAL = "--no-files is for sr route with --project"  # brief 33.2 (decision 5): refused elsewhere
+CONNECTOR_REFUSAL = "--connector is for sr route and sr relay"  # the connector brief (row 5): refused elsewhere
 
 
 # Build brief 21 (rules v2.30, Router for the interface): the actions that answer with the JSON envelope, and the reads
@@ -8685,7 +9594,10 @@ JSON_ACTIONS = ("route", "relay", "split", "resume", "fallback", "pick", "cancel
                 "notes",  # brief 30 (decision 8): `sr notes` prints its own document, `sr notes save` the envelope
                 "forget",  # brief 30 (decision 15)
                 "ideas",  # brief 33 (decisions 15, 16 and 18): every action prints the envelope with the list after it
-                "plan")  # brief 33.1: sr plan and its edits
+                "plan",  # brief 33.1: sr plan and its edits
+                "connectors",  # the connector brief: every sr connectors command prints the envelope with the list
+                "commands", "playbooks",  # lift brief 1, rows 4 and 10: the envelope with the domains, the playbooks
+                "subagents")  # lift brief 3, row 4: the envelope with the setting
 JSON_READS = ("status", "show", "log")  # print their own document (brief 21, B2 and B3)
 JSON_COMMANDS = JSON_ACTIONS + JSON_READS
 JSON_HELP = ("answer with one JSON object (task_id, n, status, waiting_on, outcome, reason_code, exit, message): on stdout, "
@@ -8730,6 +9642,8 @@ def _parser(roster, quiet=False):
     p_route.add_argument("--file", action="append", default=[], metavar="PATH",
                          help="attach a file (up to 4; png, jpg, jpeg, webp, gif, pdf, mp4, mov; 50 MB each; "
                               "one video). Copies go to Claude or ChatGPT only, never to Grok")
+    p_route.add_argument("--connector", action="append", default=[], metavar="NAME",
+                       help="a connector this task may read from, before its build (the connector brief); more than one allowed")
     p_route.add_argument("--web", action="store_true",
                          help="let Claude and ChatGPT search the web on this task's calls with files too: say the files "
                               "are not private (rules v2.22); without files it changes nothing")
@@ -8745,6 +9659,8 @@ def _parser(roster, quiet=False):
     p_route.add_argument("--from", dest="from_task", action="append", metavar="TASK",
                          help="build from an earlier task's delivered result (its # or task_id; once): it goes to every "
                               "call as data (brief 33)")
+    p_route.add_argument("--subagents", dest="subagents_flag", choices=("on", "off"),
+                        help="Claude's builders' sub-agents for this task (lift brief 3; route, relay and split)")
     p_route.add_argument("--no-files", dest="no_files", action="store_true",
                          help="with --project: run handoff only, no copy of the project; the doer answers in text "
                               "(brief 33.2; the page's Draft it uses it)")
@@ -8752,6 +9668,7 @@ def _parser(roster, quiet=False):
                          help="with --project: the task is sent from that project's idea (sr ideas <project>; brief 33)")
     p_route.add_argument("--step", metavar="PLAN:K", help="with --project: the task is step K of the project's plan "
                                                           "(its plan task's # or id, a colon, the step); brief 33.1")
+    p_route.add_argument("--playbook", action="append", metavar="NAME", help="a playbook for this task (lift brief 1): repeatable, at most 3 with the project's defaults; none drops the defaults")
     p_route.add_argument("--model", action="append", metavar="AGENT=MODEL",
                          help="the model that agent uses on this task (again for another agent; each at most once): an "
                               "alias or full id on its allowlist in config/models.json (brief 33.3)")
@@ -8769,7 +9686,11 @@ def _parser(roster, quiet=False):
     p_relay.add_argument("--file", action="append", default=[], metavar="PATH",
                          help="not allowed on a relay task (refused with the reason)")
     p_relay.add_argument("--source", default="cli")
+    p_relay.add_argument("--connector", action="append", default=[], metavar="NAME",
+                       help="a connector this task may read from, before its first stage (the connector brief)")
     p_relay.add_argument("--web", action="store_true", help=WEB_REFUSAL)
+    p_relay.add_argument("--subagents", dest="subagents_flag", choices=("on", "off"),
+                        help="Claude's builders' sub-agents for this task (lift brief 3; route, relay and split)")
     p_relay.add_argument("--no-files", dest="no_files", action="store_true", help=NO_FILES_REFUSAL)
     p_relay.add_argument("--project", metavar="NAME", help="research-build and redteam only (rules v2.25)")
     p_relay.add_argument("--chat", metavar="NAME", help="tag the task chat:<name> for memory (rules v2.27), any preset; "
@@ -8780,6 +9701,7 @@ def _parser(roster, quiet=False):
                          help="with --project: the task is sent from that project's idea (brief 33)")
     p_relay.add_argument("--step", metavar="PLAN:K", help="with --project: the task is step K of the project's plan "
                                                           "(brief 33.1)")
+    p_relay.add_argument("--playbook", action="append", metavar="NAME", help="a playbook for this task (lift brief 1): repeatable, at most 3 with the project's defaults; none drops the defaults")
     p_relay.add_argument("--model", action="append", metavar="AGENT=MODEL",
                          help="the model that agent uses on this task; only an agent the preset's slots hold (brief 33.3)")
     p_relay.add_argument("--effort", action="append", metavar="AGENT=LEVEL",
@@ -8800,7 +9722,10 @@ def _parser(roster, quiet=False):
                          help="not allowed on a split task (refused with the reason)")
     p_split.add_argument("--preset", help="not allowed on a split task (refused with the reason)")
     p_split.add_argument("--source", default="cli")
+    p_split.add_argument("--connector", action="append", default=[], metavar="NAME", help=CONNECTOR_REFUSAL)
     p_split.add_argument("--web", action="store_true", help=WEB_REFUSAL)
+    p_split.add_argument("--subagents", dest="subagents_flag", choices=("on", "off"),
+                        help="Claude's builders' sub-agents for this task (lift brief 3; route, relay and split)")
     p_split.add_argument("--no-files", dest="no_files", action="store_true", help=NO_FILES_REFUSAL)
     p_split.add_argument("--project", metavar="NAME", help="run the split on a registered project (brief 29): its "
                                                           "handoff, and in file mode one copy its pieces build in")
@@ -8819,6 +9744,7 @@ def _parser(roster, quiet=False):
                               "the default back)")
     p_split.add_argument("--skill", action="append", default=[], metavar="K=KEY",
                          help="with --go --answer y: the skill for piece K when Jev was under the floor on it")
+    p_split.add_argument("--playbook", action="append", metavar="NAME", help="a playbook for this task (lift brief 1): repeatable, at most 3 with the project's defaults; none drops the defaults")
     p_split.add_argument("--model", action="append", metavar="AGENT=MODEL",
                          help="the model Claude (the plan and the join) or ChatGPT (the join's check) uses; the pieces use "
                               "their teams' defaults (brief 33.3)")
@@ -8840,6 +9766,9 @@ def _parser(roster, quiet=False):
     p_plan.add_argument("--file", action="append", default=[], metavar="PATH",
                         help="not allowed on a plan (refused with the reason)")
     p_plan.add_argument("--web", action="store_true", help="not allowed on a plan (refused with the reason)")
+    p_plan.add_argument("--connector", action="append", default=[], metavar="NAME", help=CONNECTOR_REFUSAL)
+    p_plan.add_argument("--subagents", dest="subagents_flag", choices=("on", "off"),
+                        help="Claude's builders' sub-agents for this task (lift brief 3; route, relay and split)")
     p_plan.add_argument("--no-files", dest="no_files", action="store_true", help=NO_FILES_REFUSAL)
     p_plan.add_argument("--edit", metavar="N", help="change one step of a plan that waits for your approval: sr plan --edit "
                                                     "N --step K with one of --team, --up, --down, --drop, --text or "
@@ -8862,6 +9791,7 @@ def _parser(roster, quiet=False):
     p_plan.add_argument("--up", action="store_true", help="with --edit: move the step up one place")
     p_plan.add_argument("--down", action="store_true", help="with --edit: move the step down one place")
     p_plan.add_argument("--drop", action="store_true", help="with --edit: drop the step from the plan")
+    p_plan.add_argument("--playbook", action="append", metavar="NAME", help="a playbook for this task (lift brief 1): repeatable, at most 3 with the project's defaults; none drops the defaults")
     p_plan.add_argument("--model", action="append", metavar="AGENT=MODEL",
                         help="the model that agent uses on this plan; an agent of redteam's chain as filled now (brief 33.3)")
     p_plan.add_argument("--effort", action="append", metavar="AGENT=LEVEL",
@@ -8972,6 +9902,25 @@ def _parser(roster, quiet=False):
                               allow_abbrev=False)
     p_memory.add_argument("words", nargs="*", help="start | stop | status | rebuild | on | off")
     p_memory.add_argument("--json", action="store_true", help=JSON_HELP)
+    p_memory.add_argument("--yes", action="store_true", help="rebuild only: answer its y/N with yes (2.60)")
+    p_playbooks = sub.add_parser("playbooks", help="the owner's own skills as playbooks (lift brief 1): sr playbooks; "
+                                                   "add <name>; remove <name>; command <name> --set /<word>; project "
+                                                   "<project> --set <a,b> | --clear", allow_abbrev=False)
+    p_playbooks.add_argument("words", nargs="*", help="add | remove | command | project, then a name")
+    p_playbooks.add_argument("--set", dest="set_value", default=None, help="command: /<word>; project: a,b")
+    p_playbooks.add_argument("--clear", action="store_true", help="project: no defaults")
+    p_playbooks.add_argument("--json", action="store_true", help=JSON_HELP)
+    p_subagents = sub.add_parser("subagents", help="Claude's builders' sub-agents (lift brief 3): sr subagents "
+                                                   "[on|off] [--max <n>]", allow_abbrev=False)
+    p_subagents.add_argument("words", nargs="*", help="on | off")
+    p_subagents.add_argument("--max", dest="max_value", metavar="N", help="the most one builder call may start (from 1)")
+    p_subagents.add_argument("--json", action="store_true", help=JSON_HELP)
+    p_commands = sub.add_parser("commands", help="the sites builders' commands may reach (lift brief 1): sr commands "
+                                                 "domains [--add <host> | --remove <host>]", allow_abbrev=False)
+    p_commands.add_argument("words", nargs="*", help="domains")
+    p_commands.add_argument("--add", metavar="HOST", help="put a plain site name on the list")
+    p_commands.add_argument("--remove", metavar="HOST", help="take a site off the list")
+    p_commands.add_argument("--json", action="store_true", help=JSON_HELP)
     p_ideas = sub.add_parser("ideas", help="a project's Ideas list (brief 33): one-line things to do later; sr ideas "
                                            "<project> lists them, --add -- '<text>' adds one, --dismiss <id> takes one off",
                              allow_abbrev=False)
@@ -8994,6 +9943,8 @@ def _parser(roster, quiet=False):
                                            "writes them", allow_abbrev=False)
     p_notes.add_argument("words", nargs="*", help="save")
     p_notes.add_argument("--expect", default=None, help="the hash `sr notes` gave: a file changed since is refused")
+    p_notes.add_argument("--piece", default=None, help="one piece: all_agents, claude, chatgpt, cursor, grok, planner or "
+                                                       "judges (lift brief 1); save needs it")
     p_notes.add_argument("--json", action="store_true", help=JSON_HELP + "; `sr notes --json` prints the notes as JSON")
     models_text = ("the model defaults (brief 33.3): sr models prints the defaults in effect (each with its layer and file); "
                    "sr models set (--skill <key> | --team <team> --role <role> | --team <preset> --stage <n>) --agent <agent> "
@@ -9005,10 +9956,13 @@ def _parser(roster, quiet=False):
                  "would cover and writes nothing")
     p_auto = sub.add_parser("auto", help=auto_text, description=auto_text, allow_abbrev=False)
     p_auto.add_argument("words", nargs="*", help="the project")
+    p_auto.add_argument("--subagents", dest="subagents_flag", choices=("on", "off"),
+                        help="refused: Auto follows the setting (lift brief 3)")
     p_auto.add_argument("--on", action="store_true", help="start the run, or go on from where it stopped")
     p_auto.add_argument("--off", action="store_true", help="stop the run after the step in progress")
     p_auto.add_argument("--status", action="store_true", help="the run's state")
     p_auto.add_argument("--dry-run", action="store_true", dest="dry_run", help="with --on: what the run would cover, nothing written")
+    p_auto.add_argument("--connector", action="append", default=[], metavar="NAME", help=CONNECTOR_REFUSAL)
     p_auto.add_argument("--source", default="cli")
     p_auto.add_argument("--json", action="store_true", help=JSON_HELP)
     p_models = sub.add_parser("models", help=models_text, description=models_text, allow_abbrev=False)
@@ -9021,6 +9975,19 @@ def _parser(roster, quiet=False):
     p_models.add_argument("--model", metavar="MODEL", help="an alias or full id on the agent's allowlist")
     p_models.add_argument("--effort", metavar="LEVEL", help="one of the agent's effort levels")
     p_models.add_argument("--json", action="store_true", help=JSON_HELP + "; `sr models --json` prints the defaults as JSON")
+    connectors_text = ("this Mac's connectors (the connector brief): sr connectors lists them; add <name> <url> "
+                       "[--key-name <NAME>] (the key on stdin); tools <name> --allow <tool>=read|write | --off <tool>; "
+                       "auto <name> <tool> --pin <arg>=<value>… (Terminal only); remove <name>")
+    p_conn = sub.add_parser("connectors", help=connectors_text, description=connectors_text, allow_abbrev=False)
+    p_conn.add_argument("words", nargs="*", help="add | tools | auto | remove, and their names")
+    p_conn.add_argument("--key-name", dest="key_name", metavar="NAME", help="with add: the name the key goes under in .env")
+    p_conn.add_argument("--allow", action="append", default=[], metavar="TOOL=KIND", help="with tools: read or write")
+    p_conn.add_argument("--off", action="append", default=[], metavar="TOOL", help="with tools: switch a tool off")
+    p_conn.add_argument("--pin", action="append", default=[], metavar="ARG=VALUE", help="with auto: a pinned argument")
+    p_conn.add_argument("--run", type=int, metavar="K", help="with write <task>: make waiting write k")
+    p_conn.add_argument("--skip", type=int, metavar="K", help="with write <task>: skip waiting write k")
+    p_conn.add_argument("--source", default="cli")
+    p_conn.add_argument("--json", action="store_true", help=JSON_HELP + "; adds `connectors`, the list")
     p_probe = sub.add_parser("probe", help="one real Codex run that must fail to read .env, list your home folder or write a "
                                            "file; run it after every Codex update, before routing tasks to ChatGPT; then one "
                                            "real Claude run that must web-search and do nothing else (run it after every "
@@ -9044,6 +10011,13 @@ def _workers(environ, model, cursor_model=None):
     if failed is not None:
         fail = plan_limit.failing(failed, DB_PATH, root=ROOT)
         cursor = functools.partial(cursor_worker.run, model=cursor_model, run=fail(subprocess.run)) if cursor_model else None
+    stuck = environ.get(plan_limit.STUCK_ENV)  # lift brief 1, row 2 (the owner's Q3): SR_INJECT_STUCK, scratch log only
+    if stuck is not None:
+        silent = plan_limit.stuck_hook(stuck, DB_PATH, root=ROOT)(callrun.runner())
+        if stuck == "claude":
+            claude = functools.partial(claude_worker.run, run=silent)
+        elif cursor_model:
+            cursor = functools.partial(cursor_worker.run, model=cursor_model, run=silent)
     if not model:
         return claude, None, cursor
     if agent == "chatgpt":
@@ -9068,7 +10042,9 @@ def _presets_or_none(roster, warn=False, out=print):
 # `sr relay`'s own flags; any other `--name` on a relay command is a slot flag (the owner's D2, brief 15).
 RELAY_FLAGS = ("--list", "--no-wait", "--help", "-h", "--web", "--json")  # --web is refused on relay, not a slot
 RELAY_VALUE_FLAGS = ("--file", "--source", "--project", "--chat", "--from", "--idea",
-                     "--step", "--model", "--effort")  # intake's, never a slot (brief 33.1: --step; 33.3: --model, --effort)
+                     "--step", "--model", "--effort", "--playbook",
+                     "--connector")  # intake's, never a slot (brief 33.1: --step; 33.3: --model, --effort; lift brief 1, L6:
+# --connector, refused as a slot since the connector brief)
 
 
 def _take_slot_flags(argv):
@@ -9160,9 +10136,32 @@ def _main(argv, platform, out):
     except RosterError as e:
         roster, roster_error = None, e
     args = _parser(roster, quiet=json_mode).parse_args(argv)
+    global COMMANDS_READY, PAGES_READY, SUBAGENTS_READY, PLAYBOOK_FLAGS, CODEX_BUILD_READY, CODEX_JUDGE_READY, SUBAGENTS_FLAG  # lift brief 1, rows 4
+    COMMANDS_READY, PAGES_READY, SUBAGENTS_READY = _commands_gate(out), _pages_gate(out), _subagents_gate(out)  # runs until a builder call asks; row 10: the
+    CODEX_BUILD_READY = _codex_build_gate(out, roster.model("chatgpt") if roster else None)  # task's --playbook names;
+    filecalls.WRITERS = _writes_copy  # lift brief 2, row 4: ChatGPT writes its copy once its build check passed
+    CODEX_JUDGE_READY = _codex_judge_gate(out, roster.model("chatgpt") if roster else None)  # row 7: and judges in it
+    filecalls.READERS = _reads_copy  # once its read-only check passed
+    PLAYBOOK_FLAGS = tuple(getattr(args, "playbook", None) or ())
+    SUBAGENTS_FLAG = getattr(args, "subagents_flag", None)  # lift brief 3, row 4
+    if args.command not in ("route", "relay", "split") and SUBAGENTS_FLAG is not None:
+        receipt.mark(out, code="flag_refused", command=True)
+        why = "Auto follows the setting" if args.command == "auto" else "a plan's calls only read"
+        out(f"Refused: --subagents is for sr route, relay and split ({why}). Nothing was logged or sent.")
+        return 2
     if args.command != "route" and getattr(args, "no_files", False):  # brief 33.2 (decision 5): sr route --project only
         receipt.mark(out, code="flag_refused", command=True)
         out(f"Refused: {NO_FILES_REFUSAL}. Nothing was logged or sent.")
+        return 2
+    if args.command not in ("route", "relay") and getattr(args, "connector", None):  # the connector brief (row 5)
+        receipt.mark(out, code="flag_refused", command=True)
+        out(f"Refused: {CONNECTOR_REFUSAL}, never sr {args.command}: a split, a plan and an Auto run take no connector. "
+            "Nothing was logged or sent.")
+        return 2
+    if args.command == "route" and getattr(args, "connector", None) and getattr(args, "answers", None) is not None:
+        receipt.mark(out, code="flag_refused", command=True)
+        out("Refused: --connector with --answers: the floor row's task goes again as it was, with no connector. "
+            "Nothing was logged or sent.")
         return 2
     if args.command not in ("route", "plan") and getattr(args, "web", False):  # brief 33.1: sr plan refuses it itself
         receipt.mark(out, code="flag_refused", command=True)
@@ -9235,8 +10234,20 @@ def _main(argv, platform, out):
         return 2
 
     if args.command == "notes":  # brief 30 (decision 8): the router notes; no log, no agent
-        return cmd_notes(args.words, text=project_notes, expect=args.expect, as_json=json_mode,
+        return cmd_notes(args.words, text=project_notes, expect=args.expect, as_json=json_mode, piece=args.piece,
                          secrets=_secrets(dotenv_values(ENV_PATH)), out=out)
+
+    if args.command == "connectors" and args.words[:1] == ["write"]:  # row 9: the owner's click on a waiting write
+        conn = log.init_db(DB_PATH)
+        try:
+            return cmd_connectors_write(conn, args.words[1:], run=args.run, skip=args.skip,
+                                        secrets=_secrets(dotenv_values(ENV_PATH)), out=out)
+        finally:
+            conn.close()
+    if args.command == "connectors":  # the connector brief (row 4): the local connectors file and the router .env's key
+        return connectors.command(args.words, key_name=args.key_name, allow=args.allow, off=args.off, pin=args.pin,
+                                  source=args.source, json_mode=json_mode, stdin=sys.stdin, out=out, env_path=ENV_PATH,
+                                  run_folder=DB_PATH.parent / runs.FOLDER_NAME)
 
     if args.command == "models":  # brief 33.3 (decision 3): the local models file; no log, no agent
         return cmd_models(args.words, roster=roster, loaded=_presets_or_none(roster) if roster is not None else None,
@@ -9269,13 +10280,26 @@ def _main(argv, platform, out):
                                                                        home=Path.home(), environ=os.environ),
                          cursor_check=cursor_probe.command_check(PROBE_STATE, model=roster.model("cursor"), environ=os.environ),
                          files_check=lambda: files_probe.probe(environ=os.environ),  # brief 28: recorded by cmd_probe
+                         commands_check=lambda: commands_probe.probe(environ=os.environ),  # lift brief 1, row 4
+                         pages_check=lambda: pages_probe.probe(environ=os.environ),  # lift brief 1, row 6
+                         subagents_check=lambda: subagents_probe.probe(environ=os.environ),  # lift brief 3, row 3
                          out=out)  # brief 33.1 (decision 23d, brief 32's D5): its receipt, so `--json` carries `probe`
+
+    if args.command == "playbooks":  # lift brief 1, row 10: the owner's playbooks; no log is opened
+        return cmd_playbooks(args.words, set_value=args.set_value, clear=args.clear,
+                             secrets=_secrets(dotenv_values(ENV_PATH)), out=out)
+
+    if args.command == "subagents":  # lift brief 3, row 4: the switch and the limit; no log is opened
+        return cmd_subagents(args.words, max_value=args.max_value, out=out)
+
+    if args.command == "commands":  # lift brief 1, row 4: the sites builders' commands may reach; no log is opened
+        return cmd_commands(args.words, add=args.add, remove=args.remove, out=out)
 
     if args.command == "memory":  # rules v2.27: the store is the owner's to start and stop; no log is opened for it
         return cmd_memory(args.words, request=requests.request, environ=os.environ, home=Path.home(),
                           popen=subprocess.Popen, sleep=time.sleep, clock=time.monotonic, kill=os.kill, db_path=DB_PATH,
                           secrets=_secrets(dotenv_values(ENV_PATH)), ask=input if _can_ask() and not json_mode else None,
-                          out=out)  # brief 27: memory takes --json, so its lines go through the receipt
+                          yes=args.yes, out=out)  # brief 27: memory takes --json, so its lines go through the receipt
 
     loaded = None
     # Cleanup 1 (2.0): `auto --on` too, whose steps run teams; never --off or --status, so a bad file can't take the Stop away
@@ -9343,6 +10367,7 @@ def _main(argv, platform, out):
                 chatgpt_ready=codex, files_ready=_files_gate(out), from_ref=(args.from_task or [None])[0],
                 idea_ref=(args.idea or [None])[0], step_ref=args.step, model_flags=args.model or (),
                 effort_flags=args.effort or (), no_files=args.no_files, out=out,  # brief 33.2 (decision 5)
+                connector_names=tuple(args.connector or ()),  # the connector brief (row 5)
             )
         if args.command == "relay":
             if args.list:
@@ -9356,7 +10381,7 @@ def _main(argv, platform, out):
                 claude_ready=_claude_gate(config, out), hindsight=store, project=args.project, chat=args.chat,
                 available=gate, chatgpt_ready=codex, files_ready=_files_gate(out), from_ref=(args.from_task or [None])[0],
                 idea_ref=(args.idea or [None])[0], step_ref=args.step, model_flags=args.model or (),
-                effort_flags=args.effort or (), out=out,
+                effort_flags=args.effort or (), out=out, connector_names=tuple(args.connector or ()),
             )
         if args.command == "split":
             common = dict(conn=conn, config=config, roster=roster, environ=os.environ, settings_paths=CLAUDE_SETTINGS,

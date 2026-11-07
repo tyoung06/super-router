@@ -3,6 +3,7 @@
 Problems are always reported by name, never by value.
 """
 import json
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -293,11 +294,23 @@ CLAUDE_FILE_TOOLS = ("Read", "Edit", "Write", "Glob", "Grep")
 CLAUDE_READ_TOOLS = ("Read", "Glob", "Grep")
 
 
-def claude_files_argv(model, *, write, search, effort=None):
+def claude_files_argv(model, *, write, search, effort=None, commands=None, pages=False, subagents=None):
     """Flags for a Claude call on a file-mode task, run with the copy as its working folder. `write`: a build call
-    (edits allowed inside the copy); else read only. `search`: WebSearch too (router/search.py decides it)."""
-    tools = list(CLAUDE_FILE_TOOLS if write else CLAUDE_READ_TOOLS) + (["WebSearch"] if search else [])
-    denied = [t for t in CLAUDE_DENIED_TOOLS if t not in tools]
+    (edits allowed inside the copy); else read only. `search`: WebSearch too (router/search.py decides it).
+    Lift brief 1 (rules 2.60, Commands and Web search): `commands`, the call's sandbox settings file
+    (router/sandbox_settings.py), adds Bash and `--settings <file>` (`--restricted` keeps the file and strips Bash unless
+    `--tools` names it; Phase 0's P0 and P1); `pages` adds WebFetch (P4). Both are a builder's alone: a read-only call
+    never gets them. Without them the argv is byte for byte as before. Lift brief 3, row 4 (Q12): `subagents` (the most a
+    call may start, None for off) adds `Agent` (2.1.319's name; `Task` its old alias, both out of the deny list) and
+    `--forward-subagent-text`, a builder's alone; off, the argv is byte for byte as before. No `--agents`: Phase 0's P33
+    found it isn't honoured under `--safe-mode`, so the helper is Claude Code's built-in one."""
+    if (commands is not None or pages or subagents is not None) and not write:
+        raise ValueError("commands, page reads and sub-agents are a builder's alone; a read-only call never gets them")
+    tools = (list(CLAUDE_FILE_TOOLS if write else CLAUDE_READ_TOOLS) + (["WebSearch"] if search else [])
+             + (["Bash"] if commands is not None else []) + (["WebFetch"] if pages else [])
+             + (["Agent"] if subagents is not None else []))
+    denied = [t for t in CLAUDE_DENIED_TOOLS if t not in tools and not (subagents is not None and t == "Task")]
+    allowed = (["WebSearch"] if search else []) + (["WebFetch"] if pages else [])
     return [
         "claude",
         "-p",
@@ -308,12 +321,14 @@ def claude_files_argv(model, *, write, search, effort=None):
         "--safe-mode",
         "--restricted",
         "--tools", *tools,
-        *(["--allowedTools", "WebSearch"] if search else []),
+        *(["--allowedTools", *allowed] if allowed else []),
         "--disallowedTools", *denied,
+        *(["--settings", str(commands)] if commands is not None else []),
         *(["--permission-mode", "acceptEdits"] if write else []),
         "--permission-prompts", "none",
         "--output-format", "stream-json",
         "--verbose",
+        *(["--forward-subagent-text"] if subagents is not None else []),
     ]
 
 
@@ -357,6 +372,92 @@ def codex_argv(model, web_search, output_file, images=(), cd=None, effort=None):
         argv += ["--disable", feature]
     for image in images:
         argv += ["--image", str(image)]
+    return argv + ["-"]
+
+
+# ---------- lift brief 2, rows 4 and 7: ChatGPT in its copy (C1, C2, C3) ----------
+
+# C3 by role: what a builder and a judge with a shell keep on; every other feature `codex features list` shows as on is
+# turned off, read per call (an allowlist: a feature a Codex update adds stays off until named here), and every one in
+# CODEX_DISABLED_FEATURES is off even when the list can't be read. image_generation and multi_agent are never kept.
+CODEX_KEEP = ("shell_tool", "code_mode_host", "view_image")
+CODEX_SCRATCH_NAMES = ("TMPDIR", "PIP_CACHE_DIR", "npm_config_cache", "XDG_CACHE_HOME", "PIP_USE_DEPRECATED",
+                       "SSL_CERT_FILE", "PYTEST_ADDOPTS", "PYTHONDONTWRITEBYTECODE",
+                       # lift brief 3, row 1 (Phase 0's P30 b3 and c1): npm's two config files and git's settings
+                       "npm_config_userconfig", "npm_config_globalconfig", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM")
+CODEX_JUDGE_PROFILE = ('{ extends = ":read-only", filesystem = { "~" = "deny", ":workspace_roots" = { "." = "read" } }, '
+                       'network = { enabled = false } }')  # Phase 0's P20 and P24
+
+
+def _toml(value):
+    return json.dumps(str(value))
+
+
+def _denies(paths):
+    return "".join(f", {_toml(p)} = \"deny\"" for p in paths)
+
+
+def codex_build_profile(domains, deny=()):
+    """`sr_build` (Phase 0's P7 and P23): writes in the copy and the scratch temp, no reads under home, the network only
+    to `domains` through Codex's proxy; loopback stays shut (no allow_local_binding). Lift brief 3, row 1 (P30's rung
+    d2): `deny`, the copies root's history and every other copy (`copies.deny_paths`)."""
+    allowed = ", ".join(f'{_toml(d)} = "allow"' for d in domains)
+    return ('{ extends = ":workspace", filesystem = { "~" = "deny", ":tmpdir" = "write", ":workspace_roots" = '
+            '{ "." = "write" }' + _denies(deny) + ' }, network = { enabled = true, domains = { ' + allowed + ' } } }')
+
+
+def codex_judge_profile(deny=()):
+    """`sr_judge` with lift brief 3's rung d1 (P30): `deny`, the whole copies root."""
+    marker = '":workspace_roots" = { "." = "read" }'
+    return CODEX_JUDGE_PROFILE.replace(marker, marker + _denies(deny))
+
+
+def _copy_denies(copy, role):
+    from router import copies  # copies reads safety; kept local
+    try:
+        return copies.deny_paths(copy, judge=role != "builder")
+    except copies.CopyError:
+        return []
+
+
+def codex_features_on(run=subprocess.run, environ=os.environ):
+    """The features `codex features list` shows as on (a local read, never a model call), or None when it can't be read."""
+    try:
+        proc = run(["codex", "features", "list"], capture_output=True, text=True, timeout=30, env=claude_env(environ))
+    except Exception:  # noqa: BLE001 (unreadable: the known list alone is turned off)
+        return None
+    if proc.returncode != 0:
+        return None
+    return [line.split()[0] for line in proc.stdout.splitlines() if line.split() and line.split()[-1] == "true"]
+
+
+def codex_unknown_features(features_on):
+    """Features on in this Codex that the router neither keeps nor knows (status names them; they are turned off)."""
+    known = set(CODEX_KEEP) | set(CODEX_DISABLED_FEATURES)
+    return sorted(f for f in (features_on or []) if f not in known)
+
+
+def codex_copy_argv(model, output_file, copy, *, role, web_search, domains=(), env=None, features_on=None, effort=None):
+    """A ChatGPT builder's (`sr_build`) or judge's (`sr_judge`) call in its copy (lift brief 2, rows 4 and 7): `--json`
+    for the call runner, the copy as its folder, the user config, rules and AGENTS.md text kept out, the profile passed
+    with `-c` (never written into ~/.codex), the features allowlist; a builder's scratch environment through
+    `shell_environment_policy.set`. The prompt goes on stdin (`-`)."""
+    argv = ["codex", "exec", "--json", "--ephemeral", "--ignore-user-config", "--ignore-rules", "--skip-git-repo-check",
+            "--cd", str(copy), "--color", "never", "--model", model, "--output-last-message", str(output_file),
+            "-c", 'approval_policy="never"', "-c", "project_doc_max_bytes=0", "-c", f'web_search="{web_search}"']
+    if effort:
+        argv += ["-c", f'model_reasoning_effort="{effort}"']
+    off = set(CODEX_DISABLED_FEATURES) | set(features_on or [])
+    for feature in sorted(off - set(CODEX_KEEP)):
+        argv += ["--disable", feature]
+    if role == "builder":
+        names = ", ".join(f"{n} = {_toml((env or {})[n])}" for n in CODEX_SCRATCH_NAMES if n in (env or {}))
+        argv += ["-c", 'default_permissions="sr_build"',
+                 "-c", f"permissions.sr_build={codex_build_profile(domains, _copy_denies(copy, role))}",
+                 "--enable", "network_proxy", "-c", f"shell_environment_policy.set={{ {names} }}"]
+    else:
+        argv += ["-c", 'default_permissions="sr_judge"',
+                 "-c", f"permissions.sr_judge={codex_judge_profile(_copy_denies(copy, role))}"]
     return argv + ["-"]
 
 

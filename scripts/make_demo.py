@@ -283,6 +283,12 @@ def _refuse(*args, **kwargs):
     raise RuntimeError("the demo reaches no command, model, webhook or network")
 
 
+# lift brief 3, row 1: status's copies root, typed, so the demo never carries the user number of the Mac that made it
+DEMO_COPIES = {"root": "/srv/garden-shed/super-router", "ok": True, "why": None}  # invented: no /Users/ in the demo
+# lift brief 3, row 5: status's sub-agents, typed, so a Mac's own setting never changes the demo
+DEMO_SUBAGENTS = {"setting": "off", "max": 3, "ready": False, "why": "Claude Code 2.1.306's sub-agent check hasn't run yet"}
+ALL_UP_SUBAGENTS = {"setting": "on", "max": 3, "ready": True, "why": None}
+
 ROSTER = None
 LOADED = None
 
@@ -693,8 +699,12 @@ def _step_row(w, minute, plan_row, k, result):
     log.set_route(w.conn, task_id, agents=ROSTER.names, agent="claude", route_reason="best", skill="code",
                   skill_source="jev", checker="chatgpt", check_state="pending")
     handoff = "Pea trial notes.\n\nThe router writes below this line."  # the handoff as it rode on the call
+    helped = {"role": "builder", "asked": ["files_write", "search", "subagents"], "on": ["files_write", "subagents"],
+              "off": {"search": "a file call without --web has no search"},
+              "subagents": {"used": 2, "max": 3, "refused": 0}} if k == 1 else None  # lift brief 3, row 6: 2 of 3
     log.add_call(w.conn, task_id, task_id, "do", "claude", status="done", text=result,
-                 context={"project": log.project_of(plan_row), "lines": 3, "total": 3, "text": handoff})
+                 context={"project": log.project_of(plan_row), "lines": 3, "total": 3, "text": handoff},
+                 abilities=helped)
     log.add_call(w.conn, f"{task_id}-c1", task_id, "check", "chatgpt", status="done", text="PASS", verdict="PASS")
     log.set_done(w.conn, task_id, result.split("\n\n## Handoff")[0], check_state="passed")
     commit = f"{k}b7c9d1e3f5a7b9c1d3e5f7a9b1c3d5e7f9a1b3c{k}"
@@ -1296,7 +1306,9 @@ def build_log(w):
     # 26. a takeover after a plan limit: Claude stopped, ChatGPT took over the first call, nobody was left to check it
     w.route(121, "Write a 30-word thank-you note to the garden's volunteers.", jev("writing"), worker=Scripted(PLAN_LIMIT),
             chatgpt=Scripted("Thank you for every weeded row, every watered bed and every early Saturday. The garden grows "
-                             "because you show up. See you at the harvest supper!"), available=Gate())
+                             "because you show up. See you at the harvest supper!"),
+            available=Gate(cursor=("Cursor is signed out (agent login)", "signed_out")))  # lift brief 2, row 8: Cursor
+    # would check last in line; it is signed out here, so the card still shows nobody left to check
     # 27. an overdue takeover and its late Grok answer: 11 minutes on, `sr check` hands it to ChatGPT; Grok's answer
     # comes 3 minutes later and is kept on its row, never used (Meta research: Grok's X calls are never taken over)
     grok = Hook()  # one inbox for the send and both checks: its issue lands only before the second
@@ -1545,7 +1557,10 @@ def build(out_dir, *, tmp_root=None):
             patch(projects, "REGISTRY_PATH", tmp / "config" / "projects.json")
             patch(projects, "TESTS_PATH", tmp / "config" / "project_tests.json")  # brief 28
             patch(notes, "PATH", tmp / "router-notes.md")  # brief 30: the demo's own router notes, never the owner's
-            (tmp / "router-notes.md").write_text(DEMO_NOTES)
+            patch(notes, "PIECES_DIR", tmp / "router-notes")  # lift brief 1, row 8: its pieces, written directly (no
+            for _key, _text in notes.parse(DEMO_NOTES).sections.items():  # import: an import's time would never repeat)
+                notes._write_piece(tmp / "router-notes", _key, _text)
+            notes._write_piece(tmp / "router-notes", "judges", "<a rule for every check and review; it may make a [must]>")
             patch(models, "LOCAL_PATH", tmp / "models.local.json")  # brief 33.3: the demo's own defaults, never the owner's
             _seed_models(tmp)
             patch(status, "git_view", lambda: {"installed": True, "version": "2.50.1"})  # brief 28: a Mac with git
@@ -1591,10 +1606,11 @@ def _all_up_status(conn, now, tmp, rules):
     kept = settings.LOCAL_PATH.read_text(encoding="utf-8") if settings.LOCAL_PATH.exists() else None
     settings.LOCAL_PATH.write_text(json.dumps({**json.loads(kept or "{}"), settings.INBOX_KEY: "garden-club/inbox"}), encoding="utf-8")
     try:
-        return status.build(conn, roster=ROSTER, loaded=LOADED, env=ALL_UP_ENV, parser=cli._parser(ROSTER), online=online, versions=versions,
+        return {**status.build(conn, roster=ROSTER, loaded=LOADED, env=ALL_UP_ENV, parser=cli._parser(ROSTER), online=online, versions=versions,
                             state_path=probe, memory_client=FakeHindsight(online=True).client, drop_folder="~/Desktop/Router Drop",
                             rules_path=rules, now=now, log_version=log.VERSION, memory_starting=False, memory_installed=True,
-                            send_paths=tuple(cli.SENDERS), contracts=relay.CONTRACTS, roles=relay.ROLES, verdicts=relay.VERDICTS)
+                            send_paths=tuple(cli.SENDERS), contracts=relay.CONTRACTS, roles=relay.ROLES, verdicts=relay.VERDICTS),
+                "copies": DEMO_COPIES, "subagents": ALL_UP_SUBAGENTS}
     finally:
         if kept is None:
             settings.LOCAL_PATH.unlink()
@@ -1639,6 +1655,8 @@ def _documents(w, tmp, out_dir):
                        state_path=probe, memory_client=FakeHindsight(online=False).client, drop_folder="~/Desktop/Router Drop",
                        rules_path=rules, now=now, log_version=log.VERSION, memory_starting=True, memory_installed=True,
                        send_paths=tuple(cli.SENDERS), contracts=relay.CONTRACTS, roles=relay.ROLES, verdicts=relay.VERDICTS)
+    doc["copies"] = DEMO_COPIES
+    doc["subagents"] = DEMO_SUBAGENTS
     _write(staging / "status.json", doc, tmp)
     _write(staging / cli.page.ALL_UP_STATUS, _all_up_status(conn, now, tmp, rules), tmp)
     _write(staging / "projects.json", {"api_version": jsonview.API_VERSION,
@@ -1672,7 +1690,8 @@ def _documents(w, tmp, out_dir):
     # brief 30 (decisions 10 and 17): the router notes the Setup sheet's editor reads, and each project's notes
     found = notes.read()
     _write(staging / "notes.json", {"api_version": jsonview.API_VERSION, "notes": {
-        **notes.view(found), "text": found.text, "path": notes.NAME}}, tmp)
+        **notes.view(found), "text": found.text, "path": notes.PIECES_NAME,
+        "texts": {key: (found.sections or {}).get(key) or "" for key, _ in notes.SECTIONS}}}, tmp)
     for name in sorted(projects.read_registry()):
         _write(staging / "project-notes" / f"{name}.json", {"api_version": jsonview.API_VERSION,
                                                             "notes": projnotes.view(name)}, tmp)

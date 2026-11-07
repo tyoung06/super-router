@@ -305,7 +305,9 @@ def test_skip_is_refused_while_the_pieces_run_is_held(project, conn, runner, mon
     assert _files(row["task_id"]) == before and not log.split_plan_of(log.get_task(conn, row["task_id"]))["pieces"][0]["skipped"]
 
 
-def test_a_route_piece_another_agent_does_changes_no_file(project, conn, runner):
+def test_a_route_piece_chatgpt_does_works_in_the_splits_copy(project, conn, runner):
+    # lift brief 2, row 5: a ChatGPT piece builds in the split's copy (in it once its build check passed, else from the
+    # file view); before lift 2 it ran handoff only, "its result is text the join uses"
     w = World(("Added mathx.py.", {"mathx.py": MULTIPLY}), (JOINED, {}), chatgpt=("A web answer.", "PASS", "PASS"))
     w.worker.steps.insert(0, (PLAN, {}))
     cli.cmd_split(TASK, conn=conn, project="sums", files_ready=lambda: (True, None),
@@ -314,9 +316,9 @@ def test_a_route_piece_another_agent_does_changes_no_file(project, conn, runner)
     cli.cmd_split_go([str(row["n"])], answer="y", **{**w.kw(conn=conn, ask=None), "label": Jev({P1: WEB, P2: CODE})})
     one = _pieces(conn, row)[0]
     assert log.get_task(conn, one["task_id"])["agent"] == "chatgpt"
-    assert log.project_files_of(one) == {"mode": "off", "owner": row["task_id"], "state": "none", "copy": False,
-                                         "why": "ChatGPT can't change project files: its result is text the join uses"}
-    assert not copies.has_snapshot(row["task_id"], "piece-1-start"), "it never worked in the copy"
+    found = log.project_files_of(one)
+    assert found["mode"] == "on" and found["owner"] == row["task_id"] and found["copy"] is True
+    assert copies.has_snapshot(row["task_id"], "piece-1-start"), "it worked in the split's copy"
 
 
 def test_a_pieces_delivery_with_no_change_stays_short_of_waiting_and_keeps_the_copy(project, conn, runner):

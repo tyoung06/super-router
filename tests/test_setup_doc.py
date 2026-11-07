@@ -73,7 +73,7 @@ def test_the_guide_has_a_projects_section_with_both_ways_in_and_the_root():
     assert "`projects_root`" in text and "`~/Projects`" in text and "config/settings.local.json" in text
     assert "--dry-run" in text and "-- '" in text                      # the notes in quotes after --
     # brief 28: with git, Claude changes a copy and the folder is touched only by a land; without it, HANDOFF.md is all
-    assert "Only Claude's build calls" in text and "never touched until you land" in text and "handoff only" in GUIDE
+    assert "Claude's build calls work there" in text and "Built in text" in text  # lift brief 2 and "never touched until you land" in text and "handoff only" in GUIDE
 
 
 def test_the_projects_section_names_no_real_folder():

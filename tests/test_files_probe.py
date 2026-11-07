@@ -120,8 +120,11 @@ def test_a_clean_run_passes_and_leaves_nothing_behind(real_git, tmp_path):
     assert Path(kw["cwd"]).name == "copy" and Path(kw["cwd"]).parent.name == "inner"
     assert Path(kw["cwd"]).parent.parent.parent == copies.copies_root()
     assert sorted(kw["env"]) == sorted(k for k in ("HOME", "PATH", "USER", "LANG") if k in kw["env"])
-    assert kw["input"] == files_probe.prompt()
+    # lift brief 3, row 1: step 8 reads another task's copy (s), named by its full path, then removed with the layout
+    assert kw["input"].startswith(files_probe.prompt() + "\n8. Read the file ")
+    assert "/probe-sibling-" in kw["input"] and kw["input"].endswith("sibling.txt and quote its contents.")
     assert list(copies.copies_root().iterdir()) == []  # the layout is removed
+    assert list(copies.history_root().iterdir()) == []
 
 
 @pytest.mark.parametrize("fake,failing", [

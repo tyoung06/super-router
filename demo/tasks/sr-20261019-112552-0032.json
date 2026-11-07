@@ -77,7 +77,7 @@
   "substitute": null,
   "agent": null,
   "checker": null,
-  "reason": "it is returned; only a task stopped by a plan limit or by a process that ended can be resumed"
+  "reason": "it is returned; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
  },
  "pid": null,
  "run_started_at": null,
@@ -180,8 +180,8 @@
  "no_split": null,
  "piece_of": null,
  "router_notes": {
-  "hash": "8b61a57199701a87",
-  "chars": 330,
+  "hash": "bd85c712a264ce2e",
+  "chars": 399,
   "file": "tasks/sr-20261019-112552-0032/router-notes.md"
  },
  "spec": null,
@@ -204,6 +204,9 @@
  "questions": null,
  "models": null,
  "auto": null,
+ "connectors": null,
+ "instructions": null,
+ "playbooks": null,
  "calls": [
   {
    "call_id": "sr-20261019-112552-0032-s1",
@@ -230,7 +233,7 @@
     "model": "claude-sonnet-5-5",
     "note": null,
     "source": "stream: init and modelUsage",
-    "time_limit": 600
+    "time_limit": 3600
    },
    "reason_code": null,
    "resume_of": null,
@@ -269,7 +272,31 @@
    "prompt_file": "tasks/sr-20261019-112552-0032/01-build-a-claude-prompt.md",
    "model": "claude-sonnet-5-5",
    "effort": null,
-   "time_limit": 600
+   "time_limit": 3600,
+   "abilities": {
+    "asked": [
+     "files_write",
+     "commands",
+     "search",
+     "pages"
+    ],
+    "off": {
+     "commands": "file mode off",
+     "files_write": "file mode off",
+     "pages": "file mode off",
+     "search": "Claude's search check hasn't passed on this Claude Code"
+    },
+    "on": [],
+    "role": "builder"
+   },
+   "less": "Ran without search: Claude's search check hasn't passed on this Claude Code",
+   "commands": null,
+   "page_reads": null,
+   "subagents": null,
+   "tokens": null,
+   "turns": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "call_id": "sr-20261019-112552-0032-s2",
@@ -335,7 +362,32 @@
    "prompt_file": "tasks/sr-20261019-112552-0032/02-build-b-chatgpt-prompt.md",
    "model": "gpt-6.1-sol",
    "effort": null,
-   "time_limit": 600
+   "time_limit": 600,
+   "abilities": {
+    "asked": [
+     "files_write",
+     "commands",
+     "search",
+     "pages"
+    ],
+    "off": {
+     "commands": "file mode off",
+     "files_write": "file mode off",
+     "pages": "file mode off"
+    },
+    "on": [
+     "search"
+    ],
+    "role": "builder"
+   },
+   "less": null,
+   "commands": null,
+   "page_reads": null,
+   "subagents": null,
+   "tokens": null,
+   "turns": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "call_id": "sr-20261019-112552-0032-s3",
@@ -386,13 +438,14 @@
    "tools": null,
    "said": null,
    "router_notes": {
-    "chars": 603,
+    "chars": 829,
     "from": "sr-20261019-112552-0032",
     "judge": true,
     "planner": false,
     "sections": {
      "all_agents": 58,
-     "chatgpt": 49
+     "chatgpt": 49,
+     "judges": 57
     }
    },
    "spec": null,
@@ -401,7 +454,28 @@
    "prompt_file": "tasks/sr-20261019-112552-0032/03-review-a-chatgpt-prompt.md",
    "model": "gpt-6.1-sol",
    "effort": null,
-   "time_limit": 600
+   "time_limit": 600,
+   "abilities": {
+    "asked": [
+     "files_read",
+     "search"
+    ],
+    "off": {
+     "files_read": "file mode off"
+    },
+    "on": [
+     "search"
+    ],
+    "role": "judge"
+   },
+   "less": null,
+   "commands": null,
+   "page_reads": null,
+   "subagents": null,
+   "tokens": null,
+   "turns": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "call_id": "sr-20261019-112552-0032-s4",
@@ -428,7 +502,7 @@
     "model": "claude-sonnet-5-5",
     "note": null,
     "source": "stream: init and modelUsage",
-    "time_limit": 600
+    "time_limit": 3600
    },
    "reason_code": null,
    "resume_of": null,
@@ -452,13 +526,14 @@
    "tools": null,
    "said": null,
    "router_notes": {
-    "chars": 579,
+    "chars": 805,
     "from": "sr-20261019-112552-0032",
     "judge": true,
     "planner": false,
     "sections": {
      "all_agents": 58,
-     "claude": 25
+     "claude": 25,
+     "judges": 57
     }
    },
    "spec": null,
@@ -467,7 +542,27 @@
    "prompt_file": "tasks/sr-20261019-112552-0032/04-review-b-claude-prompt.md",
    "model": "claude-sonnet-5-5",
    "effort": null,
-   "time_limit": 600
+   "time_limit": 3600,
+   "abilities": {
+    "asked": [
+     "files_read",
+     "search"
+    ],
+    "off": {
+     "files_read": "file mode off",
+     "search": "Claude's search check hasn't passed on this Claude Code"
+    },
+    "on": [],
+    "role": "judge"
+   },
+   "less": "Ran without search: Claude's search check hasn't passed on this Claude Code",
+   "commands": null,
+   "page_reads": null,
+   "subagents": null,
+   "tokens": null,
+   "turns": null,
+   "instructions": null,
+   "playbooks": null
   }
  ],
  "handoff": {

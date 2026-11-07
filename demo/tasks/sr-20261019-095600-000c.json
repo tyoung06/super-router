@@ -90,6 +90,9 @@
  "questions": null,
  "models": null,
  "auto": null,
+ "connectors": null,
+ "instructions": null,
+ "playbooks": null,
  "calls": [
   {
    "call_id": "sr-20261019-095600-000c",
@@ -129,7 +132,16 @@
    "prompt_file": null,
    "model": "sonnet",
    "effort": null,
-   "time_limit": null
+   "time_limit": null,
+   "abilities": null,
+   "less": null,
+   "commands": null,
+   "page_reads": null,
+   "subagents": null,
+   "tokens": null,
+   "turns": null,
+   "instructions": null,
+   "playbooks": null
   }
  ],
  "handoff": null,

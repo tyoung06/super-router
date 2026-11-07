@@ -45,6 +45,7 @@ test("a Setup row per piece with its live state, as the top strip words it, and 
   const rows = setupRows(STATUS);
   assert.deepEqual(rows.map((r) => r.name), ["Claude", "ChatGPT", "Cursor", "Grok Bot", "Jev", "Memory", "Git",  // brief 28: Git
     "Router notes",  // brief 30 (decision 10): the router notes' row
+    "Connectors",  // the connector brief (row 8): its own tab, beside Models
     "Models"]);  // brief 33.3 (decision 12): the model defaults' row
   const by = Object.fromEntries(rows.map((r) => [r.key, r]));
   assert.deepEqual([by.claude.tone, by.claude.state], ["ok", "online"]);

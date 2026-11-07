@@ -266,7 +266,7 @@ def test_the_done_refusal_names_both_stops(conn):
     log.set_done(conn, "sr-1", "two lines", check_state="passed")
     plan = _decide(conn)
     assert (plan.ok, plan.reason) == (
-        False, "it is done; only a task stopped by a plan limit or by a process that ended can be resumed")
+        False, "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed")
 
 
 @pytest.mark.parametrize("status", ["cancelled", "timed_out", "returned"])
@@ -283,4 +283,4 @@ def test_the_other_refusals_name_both_stops(conn, status):
         log.set_returned(conn, "sr-1", "returned: no agent can do it", reason_code="not_routed")
     plan = _decide(conn)
     assert (plan.ok, plan.reason) == (
-        False, f"it is {status}; only a task stopped by a plan limit or by a process that ended can be resumed")
+        False, f"it is {status}; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed")

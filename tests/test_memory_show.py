@@ -44,7 +44,8 @@ def test_the_checker_gets_the_memory_line_after_the_project_line_only_when_a_blo
         "The result was written with a memory block of earlier tasks under the same tag, pasted in this prompt as data. "
         "If the result relies on a memory that is off the point of this task, or that the task or the result itself "
         "contradicts, that is a [must]; name the memory by its task number. Do not fail the result "  # brief 29.1 (14)
-        "for ignoring a memory it did not need.")
+        "for ignoring a memory it did not need. An entry marked failed or not landed is not a checked result. Fail a "
+        "result that repeats its open musts.")  # the connector brief, row 2 (rules 2.57)
     assert prompt.index(checking.CHECK_MEMORY_LINE) < prompt.index("===== TASK =====")
     assert prompt.endswith("\n\n" + log.call_memory_of(log.calls_for(conn, row["task_id"])[0])["text"])
 

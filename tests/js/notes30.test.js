@@ -21,7 +21,7 @@ test("the Setup row reads the notes' state from status, and only an invalid file
   assert.equal(bad.tone, "bad");
   assert.match(bad.detail, /line 3 repeats a heading: every task is refused/);
   const rows = setupRows({ notes: { state: "blank", sections: {}, total: 72, max: 6000 }, agents: [] });
-  assert.equal(rows.at(-2).key, "notes");  // brief 33.3: the Models row comes last
+  assert.equal(rows.at(-3).key, "notes");  // brief 33.3: the Models row comes last; the connector brief: Connectors before it
   assert.equal(firstRunItems({ notes: { state: "blank", sections: {}, total: 72, max: 6000 }, agents: [] })
     .some((r) => r.key === "notes"), false);  // blank is a choice
   assert.equal(firstRunItems({ notes: { state: "invalid", why: "x", sections: {}, total: 1, max: 6000 }, agents: [] })

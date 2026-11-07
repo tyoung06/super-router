@@ -23,7 +23,9 @@ STEP_STATES = ("open", "running", "done", "failed", "stopped", "retried", "skipp
 # why a run stopped, each a code the JSON carries beside its words (decision 4)
 STOPS = ("stop_here", "budget", "failed", "blocked", "unchecked", "stopped", "need", "cancelled", "off", "copy",
          "refused", "unavailable", "credits", "label", "finished",
-         "spec_changed")  # brief 33.2 (decision 7.2): SPEC.md changed since the run started
+         "spec_changed",
+         "stuck",
+         "subagent_limit")  # lift brief 3, row 4 (Q13): a step's builder call stopped at its sub-agent limit  # lift brief 1, row 2 (2.60, Limits): a step's call had no output for stuck_minutes  # brief 33.2 (decision 7.2): SPEC.md changed since the run started
 SPEC_CHANGED = "spec_changed"
 SPEC_STOP_WHY = "SPEC.md changed since the run started"
 SPEC_ON_LINE = "The remaining steps will use the new SPEC.md."  # the on-again confirm's line

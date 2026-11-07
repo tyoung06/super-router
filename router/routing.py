@@ -36,7 +36,7 @@ ONLY = {"make_media": "grok", "x_social_pulse": "grok"}
 SKILL_WORDS = {"x_social_pulse": "X research", "meta_social_trends": "Meta research", "make_media": "Make media",
                "computer_use": "Computer use", "web_research": "Web research", "read_media": "Read media", "code": "Code",
                "writing": "Writing", "planning": "Planning", "bulk_text": "Bulk text", "quick_answer": "Quick answer", "recall": "Recall"}
-NEVER_CHECKS = ("cursor",)       # rules v2.28: Cursor never checks
+NEVER_CHECKS = ()                # lift brief 2, row 8 (K2): Cursor checks, last in line (rules v2.28 kept it out)
 STAND_IN = "stand-in for "       # route_reason of a stand-in: `stand-in for <agent>: <why>` (brief 24, decision 3)
 NO_CHECKER = "no other agent available to check"
 # decision 9; Meta: the owner. X research has no stand-in since 21 Oct: its note stays for the cards of tasks logged before
@@ -198,9 +198,9 @@ def pick_refusal(skill, agent, roster, *, model=None, effort=None):
 
 
 def checkers(row, first=None):
-    """Decision 4's order: the skill's second agent, then Claude, then ChatGPT (`first` before them: an override's own
-    pick, C13); once each."""
-    return list(dict.fromkeys(a for a in (first, row.get("second"), "claude", "chatgpt") if a))
+    """Decision 4's order: the skill's second agent, then Claude, then ChatGPT, then Cursor last (lift brief 2, row 8)
+    (`first` before them: an override's own pick, C13); once each."""
+    return list(dict.fromkeys(a for a in (first, row.get("second"), "claude", "chatgpt", "cursor") if a))
 
 
 def stand_in_reason(agent, why):

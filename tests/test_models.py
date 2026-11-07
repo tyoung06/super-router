@@ -112,7 +112,7 @@ def test_choices_from_flags_keep_each_agent_once_and_refuse_by_code():
 def test_with_no_local_file_every_claude_call_asks_sonnet_and_the_others_their_pins(files):
     for kind, stage, role in (("do", None, None), ("check", None, None), ("stage", 1, "build"), ("stage", 2, "attack")):
         choice = models.resolve(_task("relay", preset="redteam"), "claude", kind=kind, stage=stage, role=role, pins=PINS)
-        assert (choice.model, choice.layer, choice.file, choice.name, choice.timeout) == (SONNET, "agent", "config/models.json", "Sonnet 5.5", 600)
+        assert (choice.model, choice.layer, choice.file, choice.name, choice.timeout) == (SONNET, "agent", "config/models.json", "Sonnet 5.5", 3600)
     chat = models.resolve(_task(), "chatgpt", kind="check", pins=PINS)
     assert (chat.model, chat.layer, chat.file) == ("gpt-6.1-sol", "agent", "config/agents.json")
     cur = models.resolve(_task("relay", preset="versus"), "cursor", kind="stage", stage=2, role="build", pins=PINS)
@@ -131,7 +131,7 @@ def test_decision_2_code_builds_on_opus_off_a_project_and_in_file_mode(files):
     _seed_decision_2(files[1])
     do = models.resolve(_task(skill="code"), "claude", kind="do", pins=PINS)
     fix = models.resolve(_task(skill="code"), "claude", kind="fix", pins=PINS)
-    assert (do.model, do.layer, do.key, do.file, do.timeout) == (OPUS, "skill", "code", "config/models.local.json", 1200)
+    assert (do.model, do.layer, do.key, do.file, do.timeout) == (OPUS, "skill", "code", "config/models.local.json", 3600)
     assert (fix.model, fix.layer) == (OPUS, "skill")
     check = models.resolve(_task(skill="code"), "claude", kind="check", pins=PINS)
     assert (check.model, check.layer) == (SONNET, "agent")  # checks stay on Sonnet
@@ -176,7 +176,7 @@ def test_decision_2_plans_planning_calls_on_fable_while_on_and_opus_with_the_not
     plan = _task("plan", preset="redteam", file_mode=True)
     for kind, stage, role in (("stage", 1, "plan"), ("stage", 4, "revise"), ("fix", None, None)):
         choice = models.resolve(plan, "claude", kind=kind, stage=stage, role=role, pins=PINS)
-        assert (choice.model, choice.layer, choice.note, choice.timeout) == (OPUS, "role", models.FABLE_OFF_NOTE, 1200), kind
+        assert (choice.model, choice.layer, choice.note, choice.timeout) == (OPUS, "role", models.FABLE_OFF_NOTE, 3600), kind
     models.set_fable(True)
     for kind, stage, role in (("stage", 1, "plan"), ("stage", 4, "revise"), ("fix", None, None)):
         choice = models.resolve(plan, "claude", kind=kind, stage=stage, role=role, pins=PINS)
@@ -238,16 +238,17 @@ def test_a_tasks_own_fable_choice_falls_back_to_opus_once_fable_is_off_again(fil
     assert (choice.model, choice.layer, choice.note) == (OPUS, "task", models.FABLE_OFF_NOTE)
 
 
+    # lift brief 1, row 2 (2.60, Limits): Claude and Cursor run under call_ceiling_minutes (3,600 s); ChatGPT keeps the file's
 def test_time_limits_go_by_model_and_effort_rides_the_layers(files):
     _seed(files[1], skills={"code": {"claude": {"model": OPUS, "effort": "high"}}},
           roles={"route.check": {"chatgpt": {"effort": "ultra"}}})
     do = models.resolve(_task(skill="code"), "claude", kind="do", pins=PINS)
-    assert (do.timeout, do.effort, do.effort_layer, do.effort_key) == (1200, "high", "skill", "code")
-    assert models.resolve(_task(models_json={"claude": {"model": FABLE}}), "claude", kind="do", pins=PINS).timeout == 1200
-    assert models.resolve(_task(models_json={"claude": {"model": HAIKU}}), "claude", kind="do", pins=PINS).timeout == 600
+    assert (do.timeout, do.effort, do.effort_layer, do.effort_key) == (3600, "high", "skill", "code")
+    assert models.resolve(_task(models_json={"claude": {"model": FABLE}}), "claude", kind="do", pins=PINS).timeout == 3600
+    assert models.resolve(_task(models_json={"claude": {"model": HAIKU}}), "claude", kind="do", pins=PINS).timeout == 3600
     check = models.resolve(_task(skill="code"), "chatgpt", kind="check", pins=PINS)
     assert (check.model, check.effort, check.effort_layer, check.timeout) == ("gpt-6.1-sol", "ultra", "role", 600)
-    assert models.resolve(_task(), "cursor", kind="stage", stage=2, role="build", pins=PINS).timeout == 600
+    assert models.resolve(_task(), "cursor", kind="stage", stage=2, role="build", pins=PINS).timeout == 3600
     assert models.resolve(_task(), "claude", kind="do", pins=PINS).effort is None  # no default effort (decision 9)
 
 
@@ -280,7 +281,7 @@ def test_claude_served_reads_init_and_model_usage_and_a_fallback_differs():
     assert choice.model == FABLE
     same = models.claude_served(_stream(FABLE, used=[FABLE], effort="high"), choice)
     assert (same["asked"], same["model"], same["models_used"], same["differs"], same["source"]) == (FABLE, FABLE, [FABLE], False, "stream: init and modelUsage")
-    assert (same["credits"], same["effort_served"], same["time_limit"], same["layer"]) == ({"seen": False}, "high", 1200, "task")
+    assert (same["credits"], same["effort_served"], same["time_limit"], same["layer"]) == ({"seen": False}, "high", 3600, "task")
     fell = models.claude_served(_stream(FABLE, used=[FABLE, "claude-opus-4-8"]), choice)
     assert (fell["model"], fell["differs"]) == ("claude-opus-4-8", True)
     init_only = models.claude_served(_stream("claude-sonnet-5-5-20260601"), models.resolve(_task(), "claude", kind="do"))

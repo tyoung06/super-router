@@ -24,9 +24,9 @@ def conn():
 
 def test_a_new_log_is_version_11_with_the_three_columns_last():
     c = log.init_db(":memory:")
-    assert c.execute("PRAGMA user_version").fetchone()[0] == log.VERSION == 21
-    assert [r[1] for r in c.execute("PRAGMA table_info(tasks)")][-15:] == ["project", "handoff", "chat", "memory", "reason_code", "pid", "run_started_at", "answered_by", "project_files", "from_task", "idea", "plan", "plan_step", "models", "auto"]
-    assert [r[1] for r in c.execute("PRAGMA table_info(calls)")][-8:] == ["context", "memory", "served", "round_file", "tests", "model", "effort", "time_limit"]
+    assert c.execute("PRAGMA user_version").fetchone()[0] == log.VERSION == 24
+    assert [r[1] for r in c.execute("PRAGMA table_info(tasks)")][-19:] == ["project", "handoff", "chat", "memory", "reason_code", "pid", "run_started_at", "answered_by", "project_files", "from_task", "idea", "plan", "plan_step", "models", "auto", "connectors", "playbooks", "instructions", "subagents"]
+    assert [r[1] for r in c.execute("PRAGMA table_info(calls)")][-11:] == ["context", "memory", "served", "round_file", "tests", "model", "effort", "time_limit", "abilities", "commands", "page_reads"]
 
 
 def test_a_routed_task_stores_its_project_name(conn):
@@ -128,21 +128,21 @@ def _make_v10(path):
 def test_upgrade_from_version_10_adds_the_columns_and_keeps_every_row(tmp_path):
     db, backups = tmp_path / "router.db", tmp_path / "backups"
     _make_v10(db)
-    with pytest.raises(log.VersionError, match=r"version 10 log.*sr migrate.*version 21 \(project and handoff columns"):
+    with pytest.raises(log.VersionError, match=r"version 10 log.*sr migrate.*version 24 \(project and handoff columns"):
         log.init_db(db)
     done = log.migrate(db, backups)
     assert done["added"] == log.UPGRADES[10]["added"] == ("project and handoff columns added to tasks; "
-                                                          "context column added to calls; chat and memory columns added to tasks; memory column added to calls; served column added to calls; reason_code column added to tasks; round_file column added to calls; pid, run_started_at and answered_by columns added to tasks; skill_source set to owner where it named the one who labeled the task; project_files column added to tasks; tests column added to calls; from_task and idea columns added to tasks; ideas table added; plan and plan_step columns added to tasks; models column added to tasks; model, effort and time_limit columns added to calls; auto column added to tasks")
+                                                          "context column added to calls; chat and memory columns added to tasks; memory column added to calls; served column added to calls; reason_code column added to tasks; round_file column added to calls; pid, run_started_at and answered_by columns added to tasks; skill_source set to owner where it named the one who labeled the task; project_files column added to tasks; tests column added to calls; from_task and idea columns added to tasks; ideas table added; plan and plan_step columns added to tasks; models column added to tasks; model, effort and time_limit columns added to calls; auto column added to tasks; connectors column added to tasks; connector_calls table added; playbooks and instructions columns added to tasks; abilities, commands and page_reads columns added to calls; link column added to connector_calls; subagents column added to tasks")
     assert (done["rows"], done["calls"], done["highest"]) == (3, 1, 3)
     assert done["backup"].name.startswith("router-v10-") and done["backup"].exists()
     c = log.init_db(db)
-    assert c.execute("PRAGMA user_version").fetchone()[0] == 21
+    assert c.execute("PRAGMA user_version").fetchone()[0] == 24
     assert [tuple(r) for r in c.execute("SELECT project, handoff FROM tasks")] == [(None, None)] * 3
     assert [tuple(r) for r in c.execute("SELECT context FROM calls")] == [(None,)]
     rows = [log.get_task(c, f"sr-{i}") for i in (1, 2, 3)]
     assert [log.project_of(r) for r in rows] == [None] * 3 and [log.handoff_of(r) for r in rows] == [[]] * 3
     c.close()
-    with pytest.raises(log.MigrateRefused, match="already a version 21"):
+    with pytest.raises(log.MigrateRefused, match="already a version 24"):
         log.migrate(db, backups)
 
 
@@ -154,12 +154,12 @@ def test_sr_migrate_prints_the_10_to_11_upgrade(tmp_path):
     out = "\n".join(lines)
     assert "version 10, 3 rows (highest #3)" in out
     assert ("Upgraded in place: project and handoff columns added to tasks; context column added to calls; chat and memory "
-            "columns added to tasks; memory column added to calls; served column added to calls; reason_code column added to tasks; round_file column added to calls; pid, run_started_at and answered_by columns added to tasks; skill_source set to owner where it named the one who labeled the task; project_files column added to tasks; tests column added to calls; from_task and idea columns added to tasks; ideas table added; plan and plan_step columns added to tasks; models column added to tasks; model, effort and time_limit columns added to calls; auto column added to tasks, now version 21.") in out
+            "columns added to tasks; memory column added to calls; served column added to calls; reason_code column added to tasks; round_file column added to calls; pid, run_started_at and answered_by columns added to tasks; skill_source set to owner where it named the one who labeled the task; project_files column added to tasks; tests column added to calls; from_task and idea columns added to tasks; ideas table added; plan and plan_step columns added to tasks; models column added to tasks; model, effort and time_limit columns added to calls; auto column added to tasks; connectors column added to tasks; connector_calls table added; playbooks and instructions columns added to tasks; abilities, commands and page_reads columns added to calls; link column added to connector_calls; subagents column added to tasks, now version 24.") in out
 
 
 def test_every_older_upgrade_lands_on_11_with_the_three_columns():
     for version, plan in log.UPGRADES.items():
-        if version in (11, 12, 13, 14, 15, 16, 17, 18, 19, 20):  # briefs 28's 16 -> 17 and 33's 17 -> 18 add later columns only; brief 19's 11 -> 12 adds the chat and memory columns only; brief 20's 12 -> 13 the served column only; brief 21's 13 -> 14 reason_code and round_file only; brief 22's 14 -> 15 the run columns only; brief 25's 15 -> 16 renames a stored value only
+        if version in (11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23):  # briefs 28's 16 -> 17 and 33's 17 -> 18 add later columns only; brief 19's 11 -> 12 adds the chat and memory columns only; brief 20's 12 -> 13 the served column only; brief 21's 13 -> 14 reason_code and round_file only; brief 22's 14 -> 15 the run columns only; brief 25's 15 -> 16 renames a stored value only
             continue
         assert "ADD COLUMN project TEXT" in plan["statements"], version
         assert "ADD COLUMN handoff TEXT" in plan["statements"], version

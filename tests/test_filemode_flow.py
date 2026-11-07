@@ -121,13 +121,15 @@ def test_a_project_without_git_runs_handoff_only_and_says_why_on_the_record(proj
     assert "Files:" not in out  # Terminal reads as before; the card names why
 
 
-def test_another_doer_runs_handoff_only_and_never_asks_the_file_check(project, conn, runner):
+def test_a_chatgpt_doer_gets_its_copy_and_asks_the_file_check(project, conn, runner):
+    # lift brief 2, row 4: ChatGPT builds in its copy once its build check passed (else from the file view, row 5), so
+    # its task starts in file mode as Claude's does; before lift 2 it ran handoff only ("can't change project files")
     asked = []
     chat = Chat("Done by ChatGPT.\n\n" + HANDOFF, "PASS")
     code, out, row = route(conn, worker=Scripted("PASS"), chatgpt=chat, jev={**WRITING, "label": "web_research"},
                            files_ready=lambda: asked.append(1) or (True, None))
     found = log.project_files_of(row)
-    assert asked == [] and found["mode"] == "off" and found["why"] == "ChatGPT can't change project files: nothing to land"
+    assert asked == [1] and found["mode"] == "on" and found["why"] is None
 
 
 def test_the_file_check_not_passed_runs_handoff_only(project, conn, runner):
@@ -366,10 +368,12 @@ def test_redteam_builds_and_revises_in_the_copy_and_the_attacker_gets_the_change
     assert [c["path"] for c in found["changed"]] == ["calc.py", "test_calc.py"] and found["state"] == "waiting"
 
 
-def test_a_build_slot_given_to_another_agent_on_a_git_project_is_refused(project, conn, runner):
-    code, out, row, hook = relay(conn, "research-build", worker=CopyWorker(), slots=[("build", "chatgpt"), ("check", "claude")])
+def test_a_build_slot_given_to_grok_on_a_git_project_is_refused(project, conn, runner):
+    # lift brief 2, row 5: ChatGPT and Cursor build on a git project now (in their copy or from the file view); Grok,
+    # whose prompt limit can't hold a view, is the one refused (before lift 2: every agent but Claude)
+    code, out, row, hook = relay(conn, "research-build", worker=CopyWorker(), slots=[("build", "grok"), ("check", "claude")])
     assert code == 2 and row is None
-    assert "only Claude changes project files" in out and "Nothing was logged or sent." in out
+    assert "Grok can't build on a file-mode project (slot build)" in out and "Nothing was logged or sent." in out
 
 
 def test_a_claude_checker_reads_the_copy_without_write_tools(project, conn, runner):

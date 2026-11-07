@@ -127,7 +127,7 @@
  "resume_refused_passed": {
   "exit": 2,
   "lines": [
-   "Refused: #1 can't be resumed: it is done; only a task stopped by a plan limit or by a process that ended can be resumed.",
+   "Refused: #1 can't be resumed: it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed.",
    "Nothing was logged or sent."
   ]
  },

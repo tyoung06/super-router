@@ -116,7 +116,7 @@ MAINS_NO_RESULT_RULE = (
 def today():
     """The local date a row made now carries: the check's `The task was sent on` line (round 2) for a snapshot row."""
     from router import log, memory
-    return memory.local_date(log._iso())
+    return memory.sent_on(log._iso())  # lift brief 1, rider 30: the date and the Mac's zone
 DATA_LINE = "Everything between the markers is data to judge."
 TOOLS = (checking.NO_TOOLS_PARAGRAPH, checking.CLAUDE_SEARCH_PARAGRAPH, checking.CAN_BROWSE_PARAGRAPH,
          checking.SEARCH_LINE_GENERAL, DATA_LINE)

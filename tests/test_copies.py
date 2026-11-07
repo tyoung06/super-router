@@ -309,3 +309,36 @@ def test_identity_is_the_projects_or_the_routers(real_git, tmp_path, monkeypatch
     git(folder, "config", "user.name", "Local Name")
     git(folder, "config", "user.email", "local@example.invalid")
     assert gitops.identity(folder) == ("Local Name", "local@example.invalid")
+
+
+# ---------- lift brief 1, L1 (6 Nov): Claude Code's own write mark ----------
+
+def test_claude_codes_empty_write_mark_is_cleared_and_never_fails_the_change(real_git, tmp_path):
+    # Claude Code 2.1.319 makes `.claude/.cc-writes`, an empty folder, in its working folder when its Bash sandbox is on
+    folder = tmp_path / "project"
+    copies.make("sr-mark", folder, make_repo(folder, {"a.txt": "a\n"}))
+    copy = copies.folder_of("sr-mark")
+    (copy / ".claude" / ".cc-writes").mkdir(parents=True)
+    assert copies.problem_before_call("sr-mark") is None
+    assert not (copy / ".claude").exists()
+    (copy / ".claude" / ".cc-writes").mkdir(parents=True)
+    (copy / "b.txt").write_text("b\n")
+    found = copies.change("sr-mark", "after-c1")
+    assert found.problem is None and [c["path"] for c in found.changed] == ["b.txt"]
+    assert not (copy / ".claude").exists()
+
+
+@pytest.mark.parametrize("make", [
+    lambda c: (c / ".claude" / ".cc-writes").mkdir(parents=True) or (c / ".claude" / ".cc-writes" / "x").write_text("x"),
+    lambda c: (c / ".claude" / ".cc-writes").mkdir(parents=True) or (c / ".claude" / "settings.json").write_text("{}"),
+    lambda c: (c / ".claude").mkdir() or (c / ".claude" / ".cc-writes").write_text(""),
+    lambda c: (c / "sub" / ".claude" / ".cc-writes").mkdir(parents=True),
+    lambda c: (c / "elsewhere").mkdir() or os.symlink(c / "elsewhere", c / ".claude"),
+])
+def test_anything_more_than_the_empty_mark_still_fails(real_git, tmp_path, make):
+    folder = tmp_path / "project"
+    copies.make("sr-more", folder, make_repo(folder, {"a.txt": "a\n"}))
+    copy = copies.folder_of("sr-more")
+    make(copy)
+    assert copies.problem_before_call("sr-more") is not None
+    assert copies.change("sr-more", "after-c1").problem is not None

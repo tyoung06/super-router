@@ -53,7 +53,7 @@
   "substitute": null,
   "agent": null,
   "checker": null,
-  "reason": "it is done; only a task stopped by a plan limit or by a process that ended can be resumed"
+  "reason": "it is done; only a task stopped by a plan limit, a process that ended or a stuck call can be resumed"
  },
  "pid": null,
  "run_started_at": null,
@@ -79,8 +79,8 @@
  "no_split": null,
  "piece_of": null,
  "router_notes": {
-  "hash": "8b61a57199701a87",
-  "chars": 330,
+  "hash": "bd85c712a264ce2e",
+  "chars": 399,
   "file": "tasks/sr-20261019-110100-001c/router-notes.md"
  },
  "spec": null,
@@ -118,6 +118,9 @@
  "questions": null,
  "models": null,
  "auto": null,
+ "connectors": null,
+ "instructions": null,
+ "playbooks": null,
  "calls": [
   {
    "call_id": "sr-20261019-110100-001c",
@@ -169,7 +172,25 @@
    "prompt_file": "tasks/sr-20261019-110100-001c/01-do-claude-prompt.md",
    "model": "claude-sonnet-5-5",
    "effort": null,
-   "time_limit": 600
+   "time_limit": 3600,
+   "abilities": {
+    "asked": [
+     "search"
+    ],
+    "off": {
+     "search": "Claude's search check hasn't passed on this Claude Code"
+    },
+    "on": [],
+    "role": "answer"
+   },
+   "less": "Ran without search: Claude's search check hasn't passed on this Claude Code",
+   "commands": null,
+   "page_reads": null,
+   "subagents": null,
+   "tokens": null,
+   "turns": null,
+   "instructions": null,
+   "playbooks": null
   },
   {
    "call_id": "sr-20261019-110100-001c-takeover",
@@ -235,7 +256,25 @@
    "prompt_file": "tasks/sr-20261019-110100-001c/02-do-chatgpt-prompt.md",
    "model": "gpt-6.1-sol",
    "effort": null,
-   "time_limit": 600
+   "time_limit": 600,
+   "abilities": {
+    "asked": [
+     "search"
+    ],
+    "off": {},
+    "on": [
+     "search"
+    ],
+    "role": "answer"
+   },
+   "less": null,
+   "commands": null,
+   "page_reads": null,
+   "subagents": null,
+   "tokens": null,
+   "turns": null,
+   "instructions": null,
+   "playbooks": null
   }
  ],
  "handoff": null,

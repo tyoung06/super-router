@@ -106,7 +106,7 @@ test("the second attack offers the agents intake allows there: never the build's
     ["claude", "an attacker doesn't attack its own build"], ["chatgpt", "two lists from one agent are not two attackers"]]);
   assert.deepEqual(second.filter((o) => !o.disabled).map((o) => o.agent), ["grok", "cursor"]);
   assert.deepEqual(view.slots[1].options.filter((o) => o.disabled).map((o) => o.agent), ["claude"]);
-  assert.equal(view.note, "Cursor may fill Redteam Attack or Second attack only");
+  assert.equal(view.note, null);  // lift brief 2, row 8: the "Cursor may fill … only" note is gone
   const moved = slotViews(red, { attack: "grok" }, status).slots[2].options;  // the first attack moved: grok is out now
   assert.deepEqual(moved.filter((o) => o.disabled).map((o) => o.agent), ["claude", "grok"]);
 });
@@ -133,6 +133,9 @@ test("on a project a slot greys the agents status says a project refuses there",
   const status = structuredClone(STATUS);
   const versus = status.presets.find((p) => p.name === "versus");
   for (const slot of versus.slots) slot.allowed = ["claude", "grok", "chatgpt", "cursor"];
+  // lift brief 2, row 8: status refuses no agent on a project now; the page still greys what a status says it refuses
+  assert.ok(STATUS.presets.every((p) => p.slots.every((s) => s.project_refuses.length === 0)));
+  for (const slot of versus.slots) slot.project_refuses = ["cursor"];
   const off = slotViews(versus, {}, status, "swap-shelf").slots.map((s) => s.options.find((o) => o.agent === "cursor"));
   assert.deepEqual(off, [0, 1].map(() => ({ agent: "cursor", label: "Cursor", disabled: true, reason: "not on a project" })));
   assert.equal(slotViews(versus, {}, status).slots[1].options.find((o) => o.agent === "cursor").disabled, false);

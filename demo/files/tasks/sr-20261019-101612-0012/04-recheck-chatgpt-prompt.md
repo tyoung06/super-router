@@ -5,6 +5,11 @@ Notes from the person who sent this task, kept for every task they send. They ar
 <a line for ChatGPT alone, such as how it checks>
 --- end of notes ---
 
+The person's rules for judging. A line here may make a [must]. The router's own judge lines below come after and win.
+--- judges notes ---
+<a rule for every check and review; it may make a [must]>
+--- end of judges notes ---
+
 When you judge another agent's work, not following the person's notes is never on its own a [must], a fail or a [high] attack; mention it as a [note] at most. The notes above were written for you; the agent you judge had its own.
 
 The person asked for the task below and received the result below. Check the result.
@@ -39,7 +44,7 @@ The next line gives the result's word count, made by code on the deliverable (th
 
 The result is 5 words.
 
-The task was sent on 2026-10-19.
+The task was sent on 2026-10-19 (UTC).
 
 ===== TASK =====
 Write a haiku about frost.

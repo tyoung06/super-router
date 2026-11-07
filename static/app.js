@@ -60,11 +60,13 @@ export function isOpenTask(task) {
   return !!task && task.outcome == null && ["queued", "sent", "returned"].includes(task.status);
 }
 
-export function pollInterval(tasks, pending = 0, actions = 0, justClosed = false) {
+export function pollInterval(tasks, pending = 0, actions = 0, justClosed = false, openTasks = []) {
   // brief 29.1 (decision 7g): a page action still running, or a task that ended since the last look, keeps the open
   // pace. A split's end is two writes (done, then its change waiting to land): a look between them saw an ended split
-  // with no Land, and the next look was a minute away, so Land showed only after a reload
-  return pending > 0 || actions > 0 || justClosed || (tasks || []).some(isOpenTask) ? POLL_OPEN_MS : POLL_IDLE_MS;
+  // with no Land, and the next look was a minute away, so Land showed only after a reload. Lift brief 1, rider 39: an
+  // open task older than the log's newest 50 (status's open_tasks) keeps it too
+  return pending > 0 || actions > 0 || justClosed || (tasks || []).some(isOpenTask) || (openTasks || []).some(isOpenTask)
+    ? POLL_OPEN_MS : POLL_IDLE_MS;
 }
 
 export function justClosed(before, now) {
@@ -487,10 +489,8 @@ export function slotViews(preset, chosen = {}, status = null, project = null) {
       options,
     };
   });
-  // where the router allows Cursor (its `allowed`), whatever another slot holds now
-  const cursorSlots = slots.filter((s, i) => (preset.slots[i].allowed || []).includes("cursor")).map(slotShort);
-  const note = cursorSlots.length ? `Cursor may fill ${teamLabel(preset.name)} ${cursorSlots.join(" or ")} only` : null;
-  return { slots, note };
+  // lift brief 2, row 8 (K4): Cursor may fill any slot, so the "Cursor may fill … only" note is gone
+  return { slots, note: null };
 }
 
 // ---------- what the person types ----------
@@ -603,10 +603,12 @@ export function sendRequest(state, status) {
   const ctx = contextFor(state, status);
   if (ctx.flag && ctx.value) request[ctx.flag] = ctx.value;
   if (state.models && Object.keys(state.models).length) request.models = { ...state.models };  // brief 33.3 (decision 4): every team
+  if (state.playbooks && state.playbooks.length) request.playbooks = [...state.playbooks];  // lift brief 1, row 11: every team
   if (state.team === "split") return request;  // brief 29: no slots, files, web or skill; a project at most
   if (state.from) request.from = state.from.task_id;  // brief 33 (decision 8): never on a split
   if (state.idea) request.idea = state.idea.id;  // brief 33 (decision 16): sent with the Idea pill; 33.2: on a plan too
   if (state.team === "plan") return request;  // brief 33.1 (decision 1): the project, the text, From and the idea; nothing else
+  if ((state.connectors || []).length) request.connectors = [...state.connectors];  // the connector brief: Route and the relays
   if (state.step && ctx.flag === "project" && ctx.value) request.step = `${state.step.plan}:${state.step.k}`;  // 33.1
   if (state.team === "route") {
     if ((state.files || []).length) request.files = state.files.map((f) => f.path);
@@ -675,6 +677,8 @@ export function stateWords(task) {
     return words[task.waiting_on] || `waiting on ${task.waiting_on.replace(/_/g, " ")}`;
   }
   if (task.outcome) {
+    if (task.outcome === "stuck") return stuckWords(task).toLowerCase();  // lift brief 1, row 2
+    if (task.outcome === "subagent_limit") return limitWords(task);  // lift brief 3, row 6
     const words = { failed_check: "failed its check twice", plan_limit: "stopped on a plan limit", process_ended: "stopped: process ended",
       timed_out: "timed out", returned: "came back to you", tie: "a tie, picked" };
     return words[task.outcome] || task.outcome.replace(/_/g, " ");
@@ -688,7 +692,7 @@ export function taskSummary(task) {
     : task.mode === "split" ? "Split" : task.mode === "plan" ? "Plan" : task.mode === "piece" ? `Piece of a split` : "Route";
   const tone = task.waiting_on ? (["grok", "piece", "probe", "memory"].includes(task.waiting_on) ? "info" : "warn")
     : ["passed", "fixed", "picked"].includes(task.outcome) ? "ok"
-      : ["failed_check", "stopped", "plan_limit", "process_ended", "timed_out"].includes(task.outcome) ? "bad"
+      : ["failed_check", "stopped", "plan_limit", "process_ended", "stuck", "subagent_limit", "timed_out"].includes(task.outcome) ? "bad"
         : task.outcome ? "muted" : "info";
   const failed = task.failed_stage ? `stopped at stage ${task.failed_stage}` : null;
   return { team, state: stateWords(task), tone, check: task.check_state || null, note: task.check_note || null, failed,
@@ -1309,13 +1313,14 @@ export function stagesView(task, show) {
   }
   for (const call of (show && show.calls) || []) {
     const role = call.kind === "stage" || call.kind === "reask" ? call.role : call.kind;
-    const said = call.kind === "reask" ? `${roleWords(role)} re-ask` : roleWords(role);
+    const said = call.kind === "tools" ? toolsPillName(task)  // the owner's P: the tools it called
+      : call.kind === "reask" ? `${roleWords(role)} re-ask` : roleWords(role);
     const label = call.reason_code === "skipped" ? `${said} skipped` : said;  // brief 32: said, not only shown
     const state = call.reason_code === "skipped" ? "skip"  // brief 32 (decision 11): the second attack, skipped; the chain went on
       : call.status === "sent" ? "live" : call.status === "done" ? (call.verdict === "FIX" ? "warn" : "ok")
       : call.status === "failed" ? "bad" : "warn";
     stages.push({ key: call.call_id, label, agent: call.agent, state, file: call.round_file || null,
-      verdict: call.verdict || null, reason: call.reason_code || null });
+      verdict: call.verdict || null, reason: call.reason_code || null, raw: call.kind === "tools" });
   }
   return stages;
 }
@@ -1326,7 +1331,7 @@ const PILL_TONES = { done: "ok", running: "info", found: "warn", failed: "bad", 
   blocked: "warn", unreadable: "warn", timed_out: "warn", unknown: "muted" };
 const PILL_ENDS = { running: ", running", found: ", found issues", failed: ", failed", stopped: ", stopped", skipped: ", skipped",
   blocked: ", blocked", unreadable: ", unreadable", timed_out: ", timed out" };
-const STOPPED_REASONS = ["plan_limit", "process_ended"];
+const STOPPED_REASONS = ["plan_limit", "process_ended", "stuck", "subagent_limit"];  // lift brief 1, row 2: stuck; lift 3
 
 function stepName(task, words) {
   // "attack2 re-ask" reads "Attack re-ask"; a quick answer's do reads Answer
@@ -1355,6 +1360,7 @@ function routedSteps(task) {
 }
 
 function nowMatches(step, now) {
+  if (step.role === "tools") return now.kind === "tools";  // the connector brief (row 8): the plan call
   if (step.stage != null) return now.stage === step.stage;
   return step.role === "do" ? now.kind === "do" : ["check", "fix", "recheck"].includes(now.kind);
 }
@@ -1364,8 +1370,8 @@ function unreadPills(task, steps, now) {
   const marked = task.outcome === "passed" || task.outcome === "fixed";
   const at = now ? steps.findIndex((step) => nowMatches(step, now)) : -1;
   return steps.flatMap((step, i) => {
-    const name = stepName(task, roleWords(step.role));
-    if (now && i === at) return [pillOf(`step-${i}`, stepName(task, roleWords(now.role || now.kind)), now.agent, "running")];
+    const name = step.role === "tools" ? toolsPillName(task) : stepName(task, roleWords(step.role));
+    if (now && i === at) return [pillOf(`step-${i}`, now.kind === "tools" ? toolsPillName(task) : stepName(task, roleWords(now.role || now.kind)), now.agent, "running")];
     if (at >= 0 && i > at) return [pillOf(`step-${i}`, name, null, "not_started")];
     return [pillOf(`step-${i}`, name, step.agent, "unknown", marked)];
   });
@@ -1387,18 +1393,21 @@ export function stepPills(task, show) {
   const running = now ? [...calls, { call_id: "now", kind: now.kind, stage: now.stage, role: now.role, agent: now.agent, status: "sent" }] : calls;
   const ended = !isOpenTask(task);
   const pills = stagesView(task, { calls: running }).filter((s) => s.key !== "jev")
-    .map((s) => pillOf(s.key, stepName(task, s.label), s.agent, pillState(s, ended)));
+    .map((s) => withCommandsTitle(pillOf(s.key, s.raw ? s.label : stepName(task, s.label), s.agent, pillState(s, ended)), s, running));
   if (answered) return pills;
-  const ran = (step) => (step.stage != null
+  const ran = (step) => (step.role === "tools" ? running.some((c) => c.kind === "tools")  // the connector brief: Tools
+    : step.stage != null
     ? running.some((c) => (c.kind === "stage" || c.kind === "reask") && c.stage === step.stage)
     : step.role === "do" ? running.some((c) => c.kind === "do")
       : running.some((c) => ["check", "recheck", "fix"].includes(c.kind)));
-  return [...pills, ...steps.filter((step) => !ran(step)).map((step, i) => pillOf(`todo-${i}`, stepName(task, roleWords(step.role)), null, "not_started"))];
+  return [...pills, ...steps.filter((step) => !ran(step)).map((step, i) => pillOf(`todo-${i}`, step.role === "tools" ? toolsPillName(task)
+    : stepName(task, roleWords(step.role)), null, "not_started"))];
 }
 
 // The waits that are your turn (router/state.py WAITING_ON): the agents are done until you answer.
 export const YOUR_TURN = ["needs_label", "split_plan", "pick", "vote_pick", "land",  // brief 28: a change waits to land
-  "answers"];  // brief 33.4 (decision 5): a plan that asked its questions
+  "answers",  // brief 33.4 (decision 5): a plan that asked its questions
+  "connector_write"];  // the connector brief (row 9): a click write waits for Run or Skip
 
 export function receiptView(task, show, now = new Date().toISOString()) {
   const pills = [];
@@ -1471,7 +1480,7 @@ export function resultHeading(task) {
   // what the result is: a delivered answer, the furthest a double fail got, or what the router kept at a stop
   const who = [agentLabel(task.agent), task.skill || (task.preset ? teamLabel(task.preset) : null)].filter(Boolean).join(" · ");
   if (task.outcome === "failed_check") return `${who} · the furthest result: after the fix, and its re-check failed`;
-  if (["plan_limit", "process_ended", "stopped", "timed_out", "cancelled"].includes(task.outcome)) return "What the router kept when it stopped";
+  if (["plan_limit", "process_ended", "stuck", "subagent_limit", "stopped", "timed_out", "cancelled"].includes(task.outcome)) return "What the router kept when it stopped";
   return who;
 }
 
@@ -1561,6 +1570,26 @@ export function fileCards(files) {
       : f.root === "media/pages" ? "PDF page" : f.root === "media/frames" ? "video still" : f.root;
     return { path: f.path, name: f.name, kind: f.kind, meta: `${what} · ${humanSize(f.size)}` };
   });
+}
+
+// ---------- lift brief 2, row 10: every make_media image in the card ----------
+
+export function madeImages(task, files) {
+  // the images a make_media task made (media/out/<task>/), in the order the files list gives them
+  if (!task || task.skill !== "make_media") return [];
+  return (files || []).filter((f) => f.root === "media/out" && f.kind === "image");
+}
+
+export function copyImageWords(available) {
+  return available ? "Copy image" : "Copy isn't available here";
+}
+
+export function madeImagesView(images, copyRefused = new Set()) {
+  // one image full width; several in a grid (2 columns above 600 px, 1 below: app.css); Download and Copy image below each
+  if (!images || !images.length) return null;
+  return { grid: images.length > 1, items: images.map((f) => ({ path: f.path, name: f.name,
+    download: { path: f.path, name: f.name }, downloadLabel: "Download",
+    copyLabel: copyImageWords(!copyRefused.has(f.path)) })) };
 }
 
 export function pdfShots(pdf, files) {
@@ -2081,7 +2110,7 @@ export function rescueOffers(task) {
       note: `once per task · the checker redoes it, ${agentLabel(task.agent)} checks the redo`, request: { action: "fallback", task_id: id } });
   }
   if (task.resume && task.resume.ok) {
-    const same = task.outcome === "process_ended";
+    const same = ["process_ended", "stuck", "subagent_limit"].includes(task.outcome);  // lift briefs 1 and 3: the same agent
     offers.push({ key: "resume", tone: "primary",
       label: same ? `Resume: ${agentLabel(task.resume.agent)} again` : `Resume with ${agentLabel(task.resume.substitute)}`,
       note: same ? "the same agent, no substitute · once per task"
@@ -2441,6 +2470,147 @@ export function fromGiven(show) {
   return { head: `The earlier result #${found.n} · ${size}${found.cut ? ", cut" : ""}`, text: found.text };
 }
 
+// ---------- connectors (the connector brief, row 8): the chip, the card's line, its writes, Details, the Settings row ----------
+// Every fact comes from the JSON (status's `connectors`, a task's `connectors`); the page never calls a server itself.
+
+const CONNECTOR_TEAMS_OFF = ["split", "plan"];
+
+export function connectorChipView(st, status) {
+  // the composer's Connector chip: a multi-select of the connectors status lists, on Route and the relay teams; greyed with
+  // why on Split and Plan, and per connector when it is down or has no tool allowed
+  const list = (status && status.connectors && status.connectors.list) || [];
+  const picked = (st && st.connectors) || [];
+  const team = (st && st.team) || "route";
+  const off = CONNECTOR_TEAMS_OFF.includes(team);
+  const items = list.map((c) => {
+    const allowed = (c.tools || []).some((x) => x.kind && x.kind !== "off");
+    const why = c.state === "down" ? `down: ${c.why || "it didn't answer"}` : !allowed ? "no tool allowed" : null;
+    return { name: c.name, picked: picked.includes(c.name), disabled: !!why, why, state: c.state || "not checked" };
+  });
+  return { shown: list.length > 0, disabled: off, why: off ? `${teamLabel(team)} takes no connector: Route and the relay teams only` : null,
+    label: picked.length ? `Connector · ${picked.join(", ")}` : "Connector", items, picked: off ? [] : picked };
+}
+
+function dayTime(text) {
+  // "2026-11-07 18:00 UTC" → "7 Nov 18:00", the draft's own time as the form wrote it
+  const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}:\d{2})/.exec(String(text || ""));
+  if (!m) return String(text || "");
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  return `${Number(m[3])} ${months[Number(m[2]) - 1]} ${m[4]}`;
+}
+
+function hhmm(iso) {
+  const d = new Date(iso || "");
+  return Number.isNaN(d.getTime()) ? "" : `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+const CALL_STATE_WORDS = { refused: "refused", left_out: "left out", failed: "failed" };
+const unmark = (text) => String(text || "").replace(/\s*\uFFFD\s*/g, " · ");  // an older row's line break, as the router now writes it
+
+export function connectorLine(task) {
+  // the card's one line outside Details: each connector's calls, tools, sizes and fetch time, or "no calls planned",
+  // naming each refused or left-out call
+  const found = task && task.connectors;
+  if (!found) return null;
+  const calls = (found.calls || []).filter((c) => !c.draft);
+  const planning = !!(task.steps && task.steps.now && task.steps.now.kind === "tools");
+  return (found.names || []).map((name) => {
+    const mine = calls.filter((c) => c.connector === name);
+    if (!mine.length) return `${name}: ${planning ? "planning its calls" : "no calls planned"}`;
+    const done = mine.filter((c) => c.state === "done");
+    const tools = [...new Set(done.map((c) => c.tool))].join(", ");
+    const sizes = done.map((c) => count(c.chars || 0)).join(" and ");
+    const fetched = done.map((c) => c.fetched_at).filter(Boolean).sort().at(-1);
+    const head = done.length
+      ? `${name}: ${done.length} ${done.length === 1 ? "call" : "calls"} · ${tools} · ${sizes} characters${fetched ? ` · fetched ${hhmm(fetched)}` : ""}`
+      : `${name}: nothing fetched`;
+    const other = mine.filter((c) => CALL_STATE_WORDS[c.state]).map((c) => `${c.tool} ${CALL_STATE_WORDS[c.state]}: ${unmark(c.why)}`.trim());
+    const waiting = mine.some((c) => c.state === "allowed");
+    return [head, ...other].join("; ") + (waiting ? "; reading" : "");
+  }).join(" · ");
+}
+
+export function connectorWrites(task) {
+  // the card's write lines (each draft made, failed, refused or skipped), the click writes waiting for Run or Skip with the
+  // exact call, and the line that says connector text can land in a draft. Null without a write
+  const found = task && task.connectors;
+  const writes = ((found && found.calls) || []).filter((c) => c.draft);
+  if (!writes.length) return null;
+  const name = (c) => capital(c.connector);
+  const at = (c) => `${c.draft.account}, ${dayTime(c.draft.time)}`;
+  const lines = writes.filter((c) => c.state !== "waiting").map((c) => ({
+    made: `${name(c)} draft made: ${at(c)}`, failed: `${name(c)} draft failed: ${at(c)}: ${c.why || ""}`,
+    refused: `${name(c)} draft refused: ${at(c)}: ${c.why || ""}`, skipped: `${name(c)} draft skipped: ${at(c)}`,
+  }[c.state] || `${name(c)} draft ${c.state}: ${at(c)}`));
+  // lift brief 1, rider 23: Open in Postiz beside a made draft, from the link the router kept (https only)
+  const links = writes.filter((c) => c.state !== "waiting").map((c) => c.state === "made" && /^https:\/\//.test(c.link || "") ? c.link : null);
+  const panel = writes.filter((c) => c.state === "waiting").map((c) => ({ k: c.k, words: `${name(c)} draft: ${at(c)}`,
+    call: `${c.connector} ${c.tool} ${JSON.stringify(c.args)}`,
+    run: { action: "connectors_write", task_id: task.task_id, run: c.k }, skip: { action: "connectors_write", task_id: task.task_id, skip: c.k } }));
+  return { lines, links, panel, risk: found.risk || null };
+}
+
+export function toolsPillName(task) {
+  // the owner's P (6 Nov): the Tools pill names the tools the plan called, at most two, then "+n"; "none" when it planned
+  // none; plain "Tools" before the plan is read
+  const found = task && task.connectors;
+  const called = ["done", "failed", "left_out"];  // reached the server; a refused line never did
+  const names = [...new Set(((found && found.calls) || []).filter((c) => !c.draft && called.includes(c.state)).map((c) => c.tool))];
+  const planning = !!(task && task.steps && task.steps.now && task.steps.now.kind === "tools");
+  if (!names.length) return planning || !found ? "Tools" : "Tools: none";
+  return `Tools: ${names.slice(0, 2).join(", ")}${names.length > 2 ? ` +${names.length - 2}` : ""}`;
+}
+
+export function connectorLive(task) {
+  // the owner's P (6 Nov): the connector lines stay on the card while the task runs or a click write waits for you; once it
+  // has ended they fold into Details
+  return !!task && (isOpenTask(task) || task.waiting_on === "connector_write");
+}
+
+export function connectorDetails(task) {
+  // Details → What the agents were given: one section per planned call, in full: its header, its arguments (the code
+  // whole) and its data file, which opens beside
+  const found = task && task.connectors;
+  if (!found) return [];
+  return (found.calls || []).filter((c) => !c.draft).map((c) => ({
+    head: [`${c.connector} · ${c.tool} · call ${c.k}`, (CALL_STATE_WORDS[c.state] || c.state),
+      c.chars != null ? `${count(c.chars)} characters` : null, c.fetched_at ? `fetched ${hhmm(c.fetched_at)}` : null].filter(Boolean).join(" · "),
+    why: c.why ? unmark(c.why) : null, args: JSON.stringify(c.args || {}, null, 1), code: typeof (c.args || {}).code === "string" ? c.args.code : null,
+    file: c.data_file || null }));
+}
+
+const CONNECTOR_TONES = { ok: "ok", drift: "warn", down: "bad" };
+
+export function connectorsSetupRow(status) {
+  // Settings → Connectors: the row's light and words from status's `connectors` (never the top bar: the owner's answer 5)
+  const found = (status && status.connectors) || { list: [], problem: null };
+  const row = { key: "connectors", name: "Connectors", checkedAt: (found.list || []).map((c) => c.checked_at).filter(Boolean).sort().at(-1) || null };
+  if (found.problem) return { ...row, tone: "bad", state: "can't be read", detail: found.problem };
+  const list = found.list || [];
+  if (!list.length) return { ...row, tone: "quiet", state: "none added", detail: "sr connectors add <name> <url>, or Add below" };
+  const tone = list.some((c) => c.state === "down") ? "bad" : list.some((c) => c.state === "drift" || (c.tools || []).some((x) => x.drifted)) ? "warn" : "ok";
+  return { ...row, tone, state: `${list.length} ${list.length === 1 ? "connector" : "connectors"}`,
+    detail: list.map((c) => `${c.name} ${c.state || "not checked"}`).join(" · ") };
+}
+
+export function connectorsRowView(status) {
+  // each connector's light, last check and tools: the server's read-only mark, its description (folded), the kind as a
+  // select of read, write and off (read only for a tool the server marks read-only); an auto tool reads "auto · set in
+  // Terminal"
+  const list = (status && status.connectors && status.connectors.list) || [];
+  return list.map((c) => ({
+    name: c.name, tone: CONNECTOR_TONES[c.state] || "muted", state: c.state || "not checked", why: c.why || null,
+    checked: c.checked_at || null, key: c.key_name ? `${c.key_name} ${c.has_key ? "set" : "missing"}` : "no key",
+    drift: c.drift || [],
+    tools: (c.tools || []).map((x) => ({ name: x.name, kind: x.kind, readOnly: !!x.read_only, description: x.description || "",
+      drifted: x.drifted || null, auto: x.kind === "auto", words: x.kind === "auto" ? "auto · set in Terminal" : null,
+      mark: x.read_only ? "read-only" : "can write",
+      options: ["read", "write", "off"].map((k) => ({ value: k, selected: k === x.kind, disabled: k === "read" && !x.read_only,
+        title: k === "read" && !x.read_only ? "the server doesn't mark it read-only" : null })) })),
+  })).map((c) => ({ ...c, on: c.tools.filter((x) => x.kind !== "off" || x.drifted),  // the owner's P: what runs, first
+    off: c.tools.filter((x) => x.kind === "off" && !x.drifted) }));
+}
+
 export function memoryDrawer(task, show) {
   if (!task || !task.tag || !show) return null;
   return {
@@ -2457,9 +2627,10 @@ const NEEDS_WORDS = { needs_label: "Pick a skill", split_plan: "Approve a split 
   plan_land: "Approve a plan",  // brief 33.1 (decision 9)
   answers: "Answer questions",  // brief 33.4 (decision 5)
   vote_pick: "A tie: pick one", failed_check: "Failed its check twice", plan_limit: "Plan limit",
-  process_ended: "Process ended", grok: "Grok is overdue", memory: "Memory starting", probe: "A safety check is running",
+  process_ended: "Process ended", stuck: "Stuck", grok: "Grok is overdue", memory: "Memory starting", probe: "A safety check is running",
   land_anyway: "Land anyway?",  // brief 29.1 (decisions 21 and 28); break-ui: longer words were cut in the sidebar
-  auto: "Auto stopped", auto_land: "Land the run?" };  // brief 34 (decision 13)
+  auto: "Auto stopped", auto_land: "Land the run?",  // brief 34 (decision 13)
+  connector_write: "Run or skip a draft" };  // the connector brief (row 9)
 
 export function needsYou(task) {
   // What a task needs from you, or null: your turn on a wait, a rescue the row offers, a Grok task overdue
@@ -2470,14 +2641,20 @@ export function needsYou(task) {
   if (YOUR_TURN.includes(task.waiting_on)) return NEEDS_WORDS[task.waiting_on];
   if (task.land_anyway) return NEEDS_WORDS.land_anyway;  // brief 29.1 (decision 21): the router's offer, never worked out
   if (task.outcome === "failed_check" && task.fallback && task.fallback.ok) return NEEDS_WORDS.failed_check;
-  if ((task.outcome === "plan_limit" || task.outcome === "process_ended") && task.resume && task.resume.ok) return NEEDS_WORDS[task.outcome];
+  if (["plan_limit", "process_ended", "stuck"].includes(task.outcome) && task.resume && task.resume.ok) return NEEDS_WORDS[task.outcome];
   const grok = grokWait(task);
   return grok && grok.recheck ? NEEDS_WORDS.grok : null;
 }
 
-export function needsYouList(tasks) {
+export function withOpenTasks(tasks, openTasks) {
+  // Lift brief 1, rider 40 (2.60, Status): the log's newest tasks and every task status lists as open, whatever its age, once each
+  const seen = new Set((tasks || []).map((t) => t.task_id));
+  return [...(tasks || []), ...(openTasks || []).filter((t) => t && !seen.has(t.task_id))];
+}
+
+export function needsYouList(tasks, openTasks = []) {
   const you = [], router = [];
-  for (const task of (tasks || []).slice().sort((a, b) => b.n - a.n)) {
+  for (const task of withOpenTasks(tasks, openTasks).sort((a, b) => b.n - a.n)) {
     const what = needsYou(task);
     if (what) you.push({ task_id: task.task_id, n: task.n, what, key: `${task.task_id}:${what}` });
     else if (task.waiting_on === "memory" || task.waiting_on === "probe") router.push({ task_id: task.task_id, n: task.n, what: NEEDS_WORDS[task.waiting_on] });
@@ -2579,6 +2756,23 @@ function chatHeadWords(count, memory) {
   return `chat · ${count} task${count === 1 ? "" : "s"} · ${chatMemoryWords(memory)}`;
 }
 
+export function jumpMissWords(shown, readFailed) {
+  // Lift brief 1, rider 38 (Cleanup 2's note 12): a read that failed says so, never that the task doesn't exist
+  if (readFailed) return shown == null ? "The log could not be read, so that task can't be shown" : `The log could not be read, so #${shown} can't be shown`;
+  return shown == null ? "That task could not be found" : `#${shown} could not be found`;
+}
+
+export function emptyStreamWords({ logError = null, read = null, project = null, chatKnown = false } = {}) {
+  // What an empty stream says. Lift brief 1, rider 39 (Cleanup 2's notes 2 and 3): a chat's or a project's own read still on
+  // its way says it is loading, so an old project never flashes "no tasks"
+  if (logError) return `The log could not be read: ${logError}`;
+  const loading = read && !read.pages;
+  if (loading && project && read.key === `project:${project.name}`) return "Loading this project's tasks…";
+  if (loading && chatKnown && String(read.key || "").startsWith("chat:")) return "Loading this chat's tasks…";
+  if (project) return emptyProjectWords(project);
+  return "No tasks here yet. Type below and press Enter.";
+}
+
 export function jumpStep(rows, next, task) {
   // Cleanup 2, row 2: one step of a jump: the card is loaded, it can't be (the oldest row is already older, or nothing is left), or read more
   if ((rows || []).some((t) => t.task_id === task.task_id)) return "found";
@@ -2595,6 +2789,7 @@ export function chatCount(status, name, shown) {
 export const SETUP_PIECES = [["claude", "Claude"], ["chatgpt", "ChatGPT"], ["cursor", "Cursor"], ["grok", "Grok Bot"],
   ["jev", "Jev"], ["memory", "Memory"], ["git", "Git"],  // brief 28 (decision 20d): the Git row
   ["notes", "Router notes"],  // brief 30 (decision 10): the router notes' row and its editor
+  ["connectors", "Connectors"],  // the connector brief (row 8): its own tab, beside Models
   ["models", "Models"]];  // brief 33.3 (decision 12): the model defaults' row, its selects and the Fable switch
 
 export function setupSections(markdown) {
@@ -2659,6 +2854,7 @@ function setupRowsBare(status) {
     if (key === "git") return { ...gitSetupRow(status), checkedAt: null };  // brief 28
     if (key === "notes") return routerNotesRow(status);  // brief 30
     if (key === "models") return modelsSetupRow(status);  // brief 33.3
+    if (key === "connectors") return connectorsSetupRow(status);  // the connector brief (row 8)
     if (key === "jev") {
       if (status && status.jev == null) return { key, name, tone: "muted", state: "unknown", detail: "not checked yet", checkedAt: null };
       const jev = jevView(status && status.jev);
@@ -2674,7 +2870,9 @@ function setupRowsBare(status) {
     const agent = agents.get(key);
     if (!agent) return { key, name, tone: "muted", state: "not in this router", detail: "", checkedAt: null };
     const view = agentView(agent, [], status && status.models);
-    return { key, name, tone: view.tone, state: view.state, detail: view.detail.join(" · "), checkedAt: agent.checked_at || null };
+    const role = agentRoleLine(agent);  // lift brief 2, row 11: by role
+    return { key, name, tone: view.tone, state: view.state, detail: [...view.detail, ...(role ? [role] : [])].join(" · "),
+      checkedAt: agent.checked_at || null };
   });
 }
 
@@ -2855,6 +3053,202 @@ export function callNotesLines(show) {
     const parts = Object.entries(r.sections || {}).map(([k, v]) => `${titles[k] || k} ${count(v)}`);
     return `${who}: router notes · ${parts.join(" · ")}${r.judge ? " · the judge line" : ""}${r.planner ? " · the planner part" : ""}`;
   });
+}
+
+// ---------- lift brief 1, row 11: the page's part of commands, page reads, playbooks and the project's instructions ----------
+
+function withCommandsTitle(pill, stage, calls) {
+  // the step pill's tooltip: "14 commands" when the call behind it ran any (its row's `commands` record), and since lift
+  // brief 3 (row 6) "3 sub-agents" when it started any
+  const call = calls.find((c) => c.call_id === stage.key) || (stage.call_id ? calls.find((c) => c.call_id === stage.call_id) : null)
+    || calls.find((c) => (stage.kind ? c.kind === stage.kind : false) && c.agent === stage.agent && (c.commands || c.subagents));
+  const ran = call && call.commands && call.commands.ran;
+  const used = call && call.subagents && call.subagents.used;
+  const parts = [ran ? `${count(ran)} command${ran === 1 ? "" : "s"}` : null,
+    used ? `${count(used)} sub-agent${used === 1 ? "" : "s"}` : null].filter(Boolean);
+  return parts.length ? { ...pill, title: parts.join(" · ") } : pill;
+}
+
+export function callCommandsLines(show) {
+  // Details: "Commands · 14 ran · 2 failed" per call, its file read on a click (one line each, output folded)
+  return ((show && show.calls) || []).filter((c) => c.commands && c.commands.ran).map((c) => ({
+    who: callWho(c), line: `Commands · ${count(c.commands.ran)} ran · ${count(c.commands.failed)} failed`, file: c.commands.file || null }));
+}
+
+export function callSubagentLines(show) {
+  // lift brief 3, row 6: Details' "Sub-agents: 3 of 3" on each builder call that had them on; a stop at the limit says so
+  return ((show && show.calls) || []).filter((c) => c.subagents).map((c) => {
+    const s = c.subagents;
+    return `${callWho(c)}: Sub-agents: ` + (s.refused ? `stopped at the limit (${count(s.used + 1)} of ${count(s.max)})`
+      : `${count(s.used)} of ${count(s.max)}`);
+  });
+}
+
+export const SUBAGENTS_WORDS = {
+  line: "Builders may start helpers that work side by side. Can be faster on big jobs; uses more of your plan. Checks never use them.",
+  only: "Claude only for now", maxLabel: "Most per call", warning: "A big number can spend a lot of your plan." };
+
+export function subagentsRowView(status, typed, { running = false } = {}) {
+  // lift brief 3, row 6 (Q14): Settings -> Sub-agents. The switch works whatever Claude's check says (the setting is
+  // kept; builders run without them until it passes); `typed` is the Most per call box as typed (null: the setting's)
+  const sub = (status && status.subagents) || null;
+  const on = !!sub && sub.setting === "on";
+  const max = sub ? sub.max : 3;
+  const text = typed == null ? String(max) : String(typed);
+  const n = /^\d+$/.test(text.trim()) ? Number(text.trim()) : NaN;
+  const valid = Number.isInteger(n) && n >= 1;
+  return { on, switchLabel: on ? "On" : "Off", to: on ? "off" : "on", typed: text, max,
+    line: SUBAGENTS_WORDS.line, only: SUBAGENTS_WORDS.only, maxLabel: SUBAGENTS_WORDS.maxLabel, warning: SUBAGENTS_WORDS.warning,
+    canSave: !!sub && valid && n !== max && !running, saveRequest: valid ? { action: "subagents_switch", max: n } : null,
+    switchRequest: { action: "subagents_switch", to: on ? "off" : "on" },
+    switchDisabled: !sub || running,
+    why: sub && !sub.ready && sub.why ? `${sub.why}: builders run without them` : null };
+}
+
+export function callStreamLines(show) {
+  // lift brief 3, row 2: Details' "Raw stream" under a ChatGPT call in its copy, its file opened in the side panel
+  return ((show && show.calls) || []).filter((c) => c.agent === "chatgpt" && c.served && c.served.stream).map((c) => ({
+    who: callWho(c), line: "Raw stream", file: c.served.stream }));
+}
+
+export function parseCommandsFile(text) {
+  // the router's commands file (commandlog.render): blocks of "$ <command>", the exit line, then the output; a new block
+  // starts at a "$ " line after a blank line (or at the top)
+  const lines = String(text || "").replace(/\n$/, "").split("\n");
+  const found = [];
+  let current = null;
+  lines.forEach((line, i) => {
+    if (line.startsWith("$ ") && (i === 0 || lines[i - 1] === "")) {
+      if (current) current.out.pop();  // the blank line between blocks
+      current = { command: line.slice(2), exit: null, out: [] };
+      found.push(current);
+    } else if (current && current.exit === null) {
+      current.exit = line;
+    } else if (current) {
+      current.out.push(line);
+    }
+  });
+  return found.map((c) => ({ command: c.command, exit: c.exit || "", failed: /failed|^failed$/.test(c.exit || ""),
+    output: c.out.join("\n") }));
+}
+
+export function callPagesLines(show) {
+  // Details: "Pages · 3 read" per call, each address with its size
+  return ((show && show.calls) || []).filter((c) => c.page_reads && c.page_reads.length).map((c) => ({
+    who: callWho(c), line: `Pages · ${count(c.page_reads.length)} read`,
+    pages: c.page_reads.map((r) => `${r.url} · ${count(r.chars)} characters`) }));
+}
+
+export function callLessLines(show) {
+  // a call that ran with less than its role allows says so, once, in the router's words
+  return ((show && show.calls) || []).filter((c) => c.less).map((c) => `${callWho(c)}: ${c.less}`);
+}
+
+export function callInstructionsLines(show) {
+  // the project's CLAUDE.md/AGENTS.md: only a file left out is a line (past its cap, or over Grok's limit)
+  const lines = [];
+  for (const c of (show && show.calls) || []) {
+    for (const [file, how] of Object.entries(c.instructions || {})) {
+      if (how === "left_out") lines.push(`${callWho(c)}: ${file} left out (${c.agent === "grok" ? "over Grok's limit" : "past its cap"})`);
+    }
+  }
+  return lines;
+}
+
+export function playbookLines(task, show) {
+  // "Playbook: break-ui", with its text in Details. Lift brief 2, row 1: the log's list carries no text (every poll);
+  // `sr show --json` does, so the text is read from show by name.
+  const texts = new Map((((show && show.playbooks) || [])).map((p) => [p.name, p.text]));
+  return ((task && task.playbooks) || []).map((p) => ({ line: `Playbook: ${p.name}`, text: texts.get(p.name) || p.text || "" }));
+}
+
+export const PLAYBOOKS_MOST = 3;
+
+export function takePlaybookSlashes(text, status, current = [], { atEnd = true } = {}) {
+  // the composer: a whole /<command> at the start of a word attaches that playbook as a pill and leaves the text; once
+  // each, at most 3 (past that it stays text, with the refusal's words); any other /word stays text
+  const commands = new Map((((status && status.playbooks) || {}).list || []).map((p) => [p.command, p.name]));
+  const picked = [...current];
+  let refused = null;
+  const pattern = atEnd ? /(^|\s)(\/[a-z0-9][a-z0-9-]*)(?=\s|$)/g : /(^|\s)(\/[a-z0-9][a-z0-9-]*)(?=\s)/g;  // typing: once a space follows
+  const out = String(text || "").replace(pattern, (whole, lead, word) => {
+    const name = commands.get(word);
+    if (!name) return whole;
+    if (picked.includes(name)) return lead;
+    if (picked.length >= PLAYBOOKS_MOST) { refused = `A task takes at most ${PLAYBOOKS_MOST} playbooks`; return whole; }
+    picked.push(name);
+    return lead;
+  });
+  return { text: out.replace(/[ \t]{2,}/g, " ").replace(/^ /, ""), playbooks: picked, refused };
+}
+
+export function commandsTabView(status) {
+  // Settings → Commands: the check's state on the installed Claude Code, the sites, and the change log (newest first)
+  const claude = ((status && status.agents) || []).find((a) => a.name === "claude");
+  const commands = claude && claude.abilities && claude.abilities.commands;
+  const state = !commands ? "Commands: off: Claude isn't set up"
+    : commands.on ? `Commands: on (Claude Code ${claude.version || "version unknown"})` : `Commands: off: ${commands.why || "not proven"}`;
+  const found = (status && status.command_domains) || {};
+  const changes = (found.changes || []).slice().reverse().map((c) => c.added ? `added ${c.added}` : c.removed ? `removed ${c.removed}` : "changed");
+  return { state, chatgpt: chatgptCommandsLine(status), domains: found.list || [], changes,
+    changeTimes: (found.changes || []).slice().reverse().map((c) => c.at || null) };
+}
+
+function chatgptCommandsLine(status) {
+  // lift brief 2, row 11: ChatGPT's line beside Claude's, its venv words from Phase 0's rung 3 (the owner's, at STOP A)
+  const chatgpt = ((status && status.agents) || []).find((a) => a.name === "chatgpt");
+  const commands = chatgpt && chatgpt.abilities && chatgpt.abilities.commands;
+  if (!commands) return null;
+  return commands.on
+    ? `ChatGPT's commands: on (Codex ${chatgpt.version || "version unknown"}). A .venv, npm and git work in its copy; it writes files with its shell, since the patch tool can't run there.`
+    : `ChatGPT's commands: off: ${commands.why || "not proven"}`;
+}
+
+export function agentRoleLine(agent) {
+  // lift brief 2, row 11: Settings → Agents, what ChatGPT and Cursor do by role (Claude's rows are lift 1's)
+  const a = (agent && agent.abilities) || {};
+  if (agent && agent.name === "chatgpt" && a.files_write) {
+    const build = a.files_write.on ? "Builds in its copy with commands" : `Builds in text: ${a.files_write.why || "not proven"}`;
+    const judge = a.judge_reads && a.judge_reads.on ? "judges with a read-only shell"
+      : `judges in text: ${(a.judge_reads && a.judge_reads.why) || "not proven"}`;
+    return `${build}; ${judge}`;
+  }
+  if (agent && agent.name === "cursor" && a.files_write && !a.files_write.on) {
+    const m = /failed on ([^)]*)\)/.exec(a.files_write.why || "");
+    return `In text: its safety check failed (${m ? m[1] : "a later brief"})`;
+  }
+  return null;
+}
+
+export function builtInTextLines(show) {
+  // lift brief 2, rows 5 and 11: where a builder that can't write its copy built from the file view, and a view past its cap
+  const task = new Set(["file mode off", "not a project task", "--no-files: read only"]);
+  const lines = ((show && show.calls) || []).filter((c) => c.agent !== "claude" && c.abilities && c.abilities.role === "builder"
+    && c.abilities.off && c.abilities.off.files_write && !task.has(c.abilities.off.files_write))
+    .map((c) => `${agentLabel(c.agent)}: Built in text: ${c.abilities.off.files_write}`);
+  if (show && show.project_files && show.project_files.view_left_out) {
+    lines.push("Built in text: the project's files are past 100,000 characters for a file view");
+  }
+  return lines;
+}
+
+export function playbooksTabView(status) {
+  // Settings → Playbooks: each with its command, size and the files Add left out; each project's defaults
+  const found = (status && status.playbooks) || {};
+  const rows = (found.list || []).map((p) => ({ name: p.name, command: p.command, size: `${count(p.chars)} characters`,
+    leftOut: p.left_out && p.left_out.length ? `Left out: ${p.left_out.join(", ")}` : null, addedAt: p.added_at || null }));
+  const projects = Object.entries(found.projects || {}).sort(([a], [b]) => a.localeCompare(b)).map(([project, names]) => ({ project, names }));
+  return { rows, projects };
+}
+
+export function notesPieceTabs(doc) {
+  // Settings → Router notes: a tab per piece with its count against its cap and its hash (for --expect), Grok's warning on
+  // Grok's tab, and the import's one-time line
+  const tabs = ((doc && doc.pieces) || []).map((p) => ({ key: p.key, label: p.title, count: `${count(p.chars)} / ${count(p.max)}`,
+    hash: p.hash, warning: p.key === "grok" ? ((doc.grok && doc.grok.warning) || null) : null }));
+  const imported = doc && doc.imported_at
+    ? `Imported once from config/router-notes.md on ${String(doc.imported_at).slice(0, 10)}; each piece is its own file now.` : null;
+  return { tabs, imported };
 }
 
 export function callSpecLines(show) {
@@ -3047,6 +3441,7 @@ export function verdictLine(task, show) {
     case "returned": return { tone: "muted", text: "Came back to you" };
     case "plan_limit": return { tone: "warn", text: `Stopped · plan limit${agent ? ` on ${agent}` : ""}` };
     case "process_ended": return { tone: "warn", text: `Stopped · process ended${agent ? ` (${agent})` : ""}` };
+    case "stuck": return { tone: "warn", text: stuckWords(task) };  // lift brief 1, row 2
     default: return { tone: "bad", text: capital(stateWords(task)) };
   }
 }
@@ -3127,6 +3522,28 @@ const OUTCOME_WORDS = { passed: "passed", fixed: "fixed in round 2", unchecked: 
   blocked: "blocked", picked: "picked", tie: "a tie", cancelled: "cancelled", timed_out: "timed out", stopped: "stopped",
   plan_limit: "hit its plan limit", process_ended: "its process ended", returned: "came back to you" };
 
+export function limitWords(task) {
+  // lift brief 3, row 6: "stopped: 4 sub-agents, your limit is 3", from the row's own words
+  const said = String((task && task.result) || "");
+  return /^stopped:/i.test(said) ? `stopped:${said.slice(8)}` : "stopped at its sub-agent limit";
+}
+
+export function stuckWords(task) {
+  // Lift brief 1, row 2 (2.60, Limits): "Stuck: no output for 10 minutes", from the row's own words
+  const said = String((task && task.result) || "");
+  return /^stuck:/i.test(said) ? `Stuck:${said.slice(6)}` : "Stuck";
+}
+
+export const CAME_BACK_CHARS = 140;
+
+export function cameBackWords(task) {
+  // Lift brief 1, rider 37 (Cleanup 2's note 13): "came back to you" and why, from the row's route reason, cut at a word
+  const why = String((task && task.route_reason) || "").replace(/^returned:\s*/, "").trim();
+  if (!why) return OUTCOME_WORDS.returned;
+  const cut = why.length <= CAME_BACK_CHARS ? why : `${why.slice(0, CAME_BACK_CHARS).replace(/\s+\S*$/, "")}…`;
+  return `${OUTCOME_WORDS.returned}: ${cut}`;
+}
+
 export function cardLine(task, show, { time = false, now = new Date().toISOString() } = {}) {
   // The card's one row (the small UI cleanup, row 3): the step pills, then only the outcome in its colour and the time when asked
   // (the newest and running cards). `#n` and the team sit under the bubble; a running card has its running pill and no words
@@ -3138,7 +3555,9 @@ export function cardLine(task, show, { time = false, now = new Date().toISOStrin
     : task.no_split || task.one_step || ["undone", "discarded"].includes(task.project_files && task.project_files.state) ? verdict.text
     : OUTCOME_WORDS[task.outcome] ? OUTCOME_WORDS[task.outcome] + (task.outcome === "passed" ? notesWords(task) : "") : verdict.text;
   const said = task.auto ? end  // brief 34 (decision 12): a run's own words, whole
-    : task.waiting_on === "land" && task.mode !== "plan" ? "ready to land" : end;  // UI A row 11 (A19)
+    : task.waiting_on === "land" && task.mode !== "plan" ? "ready to land"  // UI A row 11 (A19)
+    : task.outcome === "returned" ? cameBackWords(task)  // lift brief 1, rider 37: why, on the line
+    : task.outcome === "stuck" ? stuckWords(task) : end;  // lift brief 1, row 2
   return { pills: stepPills(task, show), text: task.auto ? said : said.charAt(0).toLowerCase() + said.slice(1), tone: verdict.tone,
     time: time ? taskTime(task, now) : null,
     files: stages.filter((s) => s.file).map((s) => ({ label: [s.label, s.agent ? agentLabel(s.agent) : null].filter(Boolean).join(" · "), file: s.file })) };
@@ -3252,6 +3671,8 @@ export function cardMainAction(task, show = null, marks = [], ui = {}) {
   const files = fileView(task);
   const fromFiles = files && (files.buttons || []).find((b) => b.tone === "primary");
   if (fromFiles) return { key: fromFiles.key, label: fromFiles.label, from: "files", request: fromFiles.request };
+  const writes = connectorWrites(task);  // the connector brief (row 9): a click write's Run is the card's one bright button
+  if (writes && writes.panel.length) return { key: "run_write", label: "Run", from: "connector", request: writes.panel[0].run };
   const rescue = rescueOffers(task).find((o) => o.tone === "primary");
   if (rescue) return { key: rescue.key, label: rescue.label, from: "rescue", request: rescue.request };
   return null;
@@ -3286,7 +3707,7 @@ export function cardFrame(task) {
   if (FILE_ENDED.has(task.project_files && task.project_files.state)) return null;
   if (task.outcome === "failed_check" || failedPlan) return "bad";
   if (task.outcome === "unchecked") return task.skill === "quick_answer" ? null : "warn";
-  if (["blocked", "stopped", "plan_limit", "process_ended"].includes(task.outcome)) return "warn";
+  if (["blocked", "stopped", "plan_limit", "process_ended", "stuck"].includes(task.outcome)) return "warn";
   if (task.reason_code === "not_routed" && !task.answered_by) return "warn";  // Send as
   return null;
 }
@@ -3556,7 +3977,7 @@ function headNav() {
   // UI B N3 (Q6, Q11): at 900 px and under, Menu sits at the top left of the pinned strip; "Needs you · n" joins it there, and on
   // a wide window while the sidebar is hidden
   const narrow = isNarrow();
-  const count = needsYouList(state.tasks).you.length;
+  const count = needsYouList(state.tasks, statusOpenTasks()).you.length;
   const parts = [];
   if (narrow) {
     parts.push(h("button", { class: "side-item", type: "button", "aria-expanded": state.navOpen ? "true" : "false", "aria-label": "Menu",
@@ -3645,7 +4066,7 @@ function renderSidebar() {
   // UI B N3: above 900 px New chat is the rail's; the drawer holds it at its top, and Settings at its foot
   list.push(h("button", { class: "side-item primary side-only-narrow", type: "button", title: "New chat", onclick: newChat },
     icon("plus"), h("span", { class: "name", text: "New chat" })));
-  const needs = needsYouList(state.tasks);
+  const needs = needsYouList(state.tasks, statusOpenTasks());
   // UI-1 row 3 (D9): Needs you shows its 3 newest and an "n more" row that opens it in place; the brand, New chat and
   // Needs you stay pinned at the top, Waiting to History scroll in one region, the bottom group stays pinned
   const cut = needsYouCut(needs.you, state.needsOpen);
@@ -3802,14 +4223,61 @@ function detailsBlock(task, show) {
     notes.map((note) => h("div", { class: "details-line mono", text: note })),
     given.length ? h("div", { class: "details-given" }, h("div", { class: "details-line", text: "What the agents were given:" }),
       given.map((line) => h("div", { class: "details-line mono", text: line }))) : null,
+    !connectorLive(task) && connectorLine(task) ? h("div", { class: "details-line conn-line", text: connectorLine(task) }) : null,
+    connectorWritesBlock(task, true),  // the owner's P (6 Nov): the ended task's connector lines, folded here
+    connectorDetails(task).length ? h("div", { class: "details-given conn-details" },  // the connector brief: each call, in full
+      h("div", { class: "details-line", text: "What the agents were given: connector data" }),
+      connectorDetails(task).map((c) => h("div", { class: "conn-call" }, h("div", { class: "details-line", text: c.head }),
+        c.why ? h("div", { class: "details-line", text: c.why }) : null,
+        h("pre", { class: "details-line mono", text: c.code ? `code:\n${c.code}` : c.args }),
+        c.file ? h("button", { class: "btn btn-quiet btn-small", type: "button", onclick: () => openRoundFile(task, c.file) }, "Show the data") : null))) : null,
     modelLines.length ? h("div", { class: "details-given" }, h("div", { class: "details-line", text: "Models:" }),
       modelLines.map((line) => h("div", { class: "details-line mono", text: line }))) : null,
+    lift1Details(task, show),  // lift brief 1, row 11: commands, pages, the less line, playbooks, the instructions' line
     chipPlace(task, state.chipCard) === "details"  // brief 33 (decision 2): an older card's chips, still filling the box
       ? h("div", { class: "details-next" }, h("div", { class: "details-line", text: "Suggested next" }), nextRow(task, false)) : null,
     rounds.length ? h("div", { class: "details-given details-rounds" }, h("div", { class: "details-line", text: "Round files:" }),  // UI-1 row 11
       h("div", { class: "row-actions" }, rounds.map((r) => h("button", { class: "btn btn-quiet btn-small", type: "button",
         onclick: () => openRoundFile(task, r.file) }, r.label)))) : null,
     actions.length ? h("div", { class: "row-actions" }, actions) : null);
+}
+
+function lift1Details(task, show) {
+  const commands = callCommandsLines(show), pages = callPagesLines(show), less = callLessLines(show);
+  const books = playbookLines(task, show), left = callInstructionsLines(show), text = builtInTextLines(show);
+  const streams = callStreamLines(show), helpers = callSubagentLines(show);  // lift brief 3, rows 2 and 6
+  if (!commands.length && !pages.length && !less.length && !books.length && !left.length && !text.length
+    && !streams.length && !helpers.length) return null;
+  return h("div", { class: "details-given details-lift1" },
+    text.map((line) => h("div", { class: "details-line", text: line })),  // lift brief 2, row 11
+    less.map((line) => h("div", { class: "details-line tone-warn", text: line })),
+    commands.map((c) => h("details", { class: "details-commands", ontoggle: (e) => { if (e.target.open) loadCommandsFile(task, c.file, e.target); } },
+      h("summary", { class: "details-line", text: `${c.who}: ${c.line}` }),
+      h("div", { class: "commands-list", text: "Reading the commands…" }))),
+    helpers.map((line) => h("div", { class: "details-line", text: line })),
+    streams.map((st) => h("div", { class: "details-line" }, `${st.who}: `,
+      h("button", { type: "button", class: "linklike", text: st.line, onclick: () => openFile(task, st.file) }))),
+    pages.map((p) => h("details", { class: "details-pages" }, h("summary", { class: "details-line", text: `${p.who}: ${p.line}` }),
+      p.pages.map((line) => h("div", { class: "details-line mono", text: line })))),
+    books.map((b) => h("details", { class: "details-playbook" }, h("summary", { class: "details-line", text: b.line }),
+      h("pre", { class: "details-line mono", text: b.text }))),
+    left.map((line) => h("div", { class: "details-line", text: line })));
+}
+
+async function loadCommandsFile(task, file, holder) {
+  // one line per command (its exit), its output folded under it; read once per opening
+  const list = holder.querySelector(".commands-list");
+  if (!list || !file) return;
+  try {
+    const resp = await fetchFile(file);
+    const found = parseCommandsFile(await resp.text());
+    setChildren(list, found.length ? found.map((c) => h("details", { class: `command-row${c.failed ? " is-failed" : ""}` },
+      h("summary", { class: "details-line mono", text: `${c.failed ? "✗" : "✓"} ${c.command} · ${c.exit}` }),
+      c.output ? h("pre", { class: "details-line mono command-output", text: c.output }) : null))
+      : [h("div", { class: "details-line", text: "No commands in the file." })]);
+  } catch (e) {
+    list.textContent = `The commands file couldn't be read: ${e.message}`;
+  }
 }
 
 function viewKind() {
@@ -3856,6 +4324,7 @@ function setBox(fill) {
     from: fill.from || null, idea: fill.idea || null, step: fill.step || null,  // brief 33.1 (decision 12): the Step pill
     models: fill.models || null,  // brief 33.3 (decision 4): a chip and Run again carry no model choice
     noFiles: !!fill.noFiles,  // brief 33.2 (decision 5): the Text only pill (Draft it)
+    playbooks: fill.playbooks || [],  // lift brief 1, row 11: a fill carries no playbook pill
     fillPlaceholder: fill.placeholder || null });
   const prompt = $("prompt");
   prompt.value = fill.text;
@@ -4019,13 +4488,60 @@ function fileRow(task) {
   h("span", { class: "file-text" }, h("span", { class: "file-name", text: middleTruncate(card.name, 30) }), h("span", { class: "file-meta", text: card.meta })))));
 }
 
+const madeBlobs = new Map();  // path -> object URL, so a redraw never fetches an image again
+const copyRefused = new Set();
+
+async function loadMadeImage(path, img) {
+  try {
+    if (!madeBlobs.has(path)) {
+      const resp = await fetchFile(path);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      madeBlobs.set(path, URL.createObjectURL(await resp.blob()));
+    }
+    img.src = madeBlobs.get(path);
+  } catch (e) {
+    img.alt = `${img.alt} (could not be loaded: ${e.message})`;
+  }
+}
+
+async function copyMadeImage(path, button) {
+  try {
+    if (!navigator.clipboard || !navigator.clipboard.write || typeof ClipboardItem === "undefined") throw new Error("no clipboard");
+    const resp = await fetchFile(path);
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const blob = await resp.blob();
+    await navigator.clipboard.write([new ClipboardItem({ [blob.type || "image/png"]: blob })]);
+    toast("Image copied");
+  } catch (e) {
+    copyRefused.add(path);
+    button.textContent = copyImageWords(false);
+  }
+}
+
+function madeImagesBlock(task) {
+  // lift brief 2, row 10 (Q1): each image a make_media task made, full width inside its result (a grid for several), with
+  // Download and Copy image (neither bright: the card's one main action is elsewhere); a click opens the side panel
+  const view = madeImagesView(madeImages(task, state.filesOf.get(task.task_id)), copyRefused);
+  if (!view) return null;
+  return h("div", { class: `made-images${view.grid ? " grid" : ""}` }, view.items.map((item) => {
+    const img = h("img", { class: "made-image", alt: item.name, onclick: () => openFile(task, item.path) });
+    loadMadeImage(item.path, img);
+    const copy = h("button", { class: "btn btn-quiet btn-small", type: "button", text: item.copyLabel });
+    copy.onclick = () => copyMadeImage(item.path, copy);
+    return h("figure", { class: "made-figure" }, img,
+      h("figcaption", { class: "row-actions" },
+        h("button", { class: "btn btn-quiet btn-small", type: "button", text: item.downloadLabel,
+          onclick: () => download(item.download.path, item.download.name) }), copy));
+  }));
+}
+
 function resultBlock(task, show) {
   if (!task.result) return null;
   if (!resultShown(task)) return cardKeepsRunAgain(task) ? h("div", { class: "row-actions" }, runAgainMenu(task)) : null;  // UI-1 row 4 (D13): the rest is in ⋯
   const view = resultView(task.result);  // brief 32.1 (decision 4): whole, up to PREVIEW_CHARS
   const body = h("div", { class: "result" }, renderMarkdown(view.text, `${task.task_id}:${task.result.length}`));
   const who = resultHeading(task);
-  return h("div", { class: "answer" }, h("div", { class: "answer-meta", text: who }), body,
+  return h("div", { class: "answer" }, h("div", { class: "answer-meta", text: who }), madeImagesBlock(task), body,
     view.beside ? h("button", { class: "btn btn-quiet load-earlier", type: "button", onclick: () => openText(task, who) },
       view.beside) : null,
     forgottenLine(task) ? h("div", { class: "quiet-line forgotten-line", text: forgottenLine(task) }) : null,
@@ -4047,8 +4563,9 @@ function taskCard(task) {
     h("div", { class: "bubble-row" }, h("div", { class: "bubble-col" },
       h("div", { class: "bubble", text: task.text }), h("div", { class: "bubble-meta", text: meta }))),
     builtFromLine(task),  // brief 33 (decision 12)
+    connectorLive(task) && connectorLine(task) ? h("div", { class: "card-line conn-line", text: connectorLine(task) }) : null,  // folds once ended
     h("div", { class: `verdict card-top ${line.tone}` },  // the small UI cleanup, row 3: the pills, then the outcome, the time, Details and ⋯
-      line.pills.length ? h("div", { class: "stages" }, line.pills.map((p) => h("span", { class: `stage ${p.tone}`, text: p.text }))) : null,
+      line.pills.length ? h("div", { class: "stages" }, line.pills.map((p) => h("span", { class: `stage ${p.tone}`, text: p.text, title: p.title || null }))) : null,
       h("div", { class: "card-end" },
         line.text ? h("span", { class: "verdict-text", text: line.text }) : null,
         line.time ? h("span", { class: "card-time", text: line.time }) : null,
@@ -4058,6 +4575,7 @@ function taskCard(task) {
     uncheckedWhy(task) ? h("div", { class: "card-line unchecked-why", text: uncheckedWhy(task) }) : null,  // UI A row 18 (A6)
     task.card_line ? h("div", { class: "card-line", text: task.card_line }) : null,  // brief 24 (decision 15)
     filesBlock(task),  // brief 28 (decision 20): the change, its tests, Land, Discard or Undo
+    connectorWritesBlock(task),  // the connector brief (row 9): each draft, a click write's Run and Skip, the risk line
     checkItemsBlock(task),  // brief 29.1: a pass's notes, folded; a failed check's open musts
     detailed ? detailsBlock(task, show) : null,
     blockedBlock(task),  // brief 29.1 (decision 17)
@@ -4250,6 +4768,24 @@ async function loadWhatNow() {
       state.viewRead = { ...state.viewRead, error: e.message };
     }
   }
+}
+
+function connectorWritesBlock(task, inDetails = false) {
+  const view = connectorWrites(task);
+  if (!view) return null;
+  if (!inDetails && !connectorLive(task) && !view.panel.length) return null;  // the owner's P: ended, it folds into Details
+  if (inDetails && (connectorLive(task) || view.panel.length)) return null;  // still on the card
+  const main = holdsMain(task, "connector", "run_write");
+  return h("div", { class: "conn-writes" }, view.lines.map((line, i) => h("div", { class: "card-line", text: line },
+    view.links[i] ? [" ", h("a", { href: view.links[i], target: "_blank", rel: "noopener noreferrer", class: "conn-open",
+      text: "Open in Postiz ↗" })] : null)),
+    view.panel.map((w, i) => h("div", { class: "conn-write-panel", id: `conn-write-${task.task_id}-${w.k}` },
+      h("div", { class: "details-line", text: w.words }), h("div", { class: "details-line mono", text: w.call }),
+      h("div", { class: "row-actions" },
+        h("button", { class: buttonClass(null, main && i === 0), type: "button", id: `conn-run-${task.task_id}-${w.k}`,
+          onclick: () => runAction(task, w.run) }, "Run"),
+        h("button", { class: "btn btn-quiet", type: "button", onclick: () => runAction(task, w.skip) }, "Skip")))),
+    view.risk ? h("div", { class: "card-line tone-warn", text: view.risk }) : null);
 }
 
 function builtFromLine(task) {
@@ -5226,7 +5762,7 @@ function clearCommand(id, seqHolder) {
 // The Router notes editor (decision 10): one box holding the file, the saved file's counts, Grok's share, Save.
 async function openNotesEditor() {
   if (state.navOpen) toggleNav(false);
-  state.ne = { doc: null, text: null, running: false, failure: null, closing: false, seq: 0 };
+  state.ne = { doc: null, text: null, running: false, failure: null, closing: false, seq: 0, piece: "all_agents", edits: {} };
   state.sheetKind = "notes";
   const field = h("textarea", { class: "np-input notes-box", id: "ne-box", rows: "16", spellcheck: "false", autocomplete: "off",
     "aria-describedby": "ne-state", "aria-label": "Router notes",
@@ -5235,6 +5771,8 @@ async function openNotesEditor() {
     sheetHead("ne-title", "Router notes"),
     h("p", { class: "panel-note", text: "Sent first with every agent call, as your standing instructions: All agents to each, and each agent's own section to it; Planner to a split's plan. The task, the role's instructions and the reply format win any conflict, and a checker never fails a result for them. They reach every agent's service (Grok Bot's inbox too), so keep them free of anything private; keys are refused. Save writes them to this Mac's router notes; every task from the next one on gets them." }),
     h("div", { class: "np-hint", id: "ne-state" }),
+    h("div", { class: "np-hint", id: "ne-imported" }),
+    h("div", { class: "tabs notes-piece-tabs", id: "ne-tabs", role: "tablist", "aria-label": "Router notes pieces" }),
     h("div", { class: "np-field" }, field),
     h("div", { class: "notes-counts", id: "ne-counts" }),
     h("div", { class: "np-hint", id: "ne-grok" }),
@@ -5257,30 +5795,59 @@ async function loadNotesDoc() {
     const found = await api("/api/notes");
     if (state.ne !== ne) return;
     ne.doc = found.notes;
-    if (ne.text == null) ne.text = ne.doc.text;
+    if (ne.text == null) ne.text = pieceDoc(ne).text;
   } catch (e) {
     if (state.ne === ne) ne.failure = { title: "The notes could not be read", message: e.message, exit: null, code: null };
   }
 }
 
+function pieceDoc(ne) {
+  // lift brief 1, row 11: the editor works on one piece at a time; its text and hash as the router read them
+  const doc = ne.doc || {};
+  const piece = (doc.pieces || []).find((p) => p.key === ne.piece) || {};
+  return { ...doc, text: (doc.texts || {})[ne.piece] || "", hash: piece.hash || doc.hash };
+}
+
+function switchNotesPiece(key) {
+  // keep what was typed in the piece left; show the one picked (its own typed text, or as saved)
+  const ne = state.ne;
+  if (!ne || !ne.doc || key === ne.piece) return;
+  ne.edits[ne.piece] = ne.text;
+  ne.piece = key;
+  ne.text = ne.edits[key] != null ? ne.edits[key] : pieceDoc(ne).text;
+  ne.failure = null;
+  ne.closing = false;
+  const field = $("ne-box");
+  if (field) field.value = ne.text;
+  paintNotesEditor();
+  refreshNotesCommand();
+}
+
 function refreshNotesCommand() {
   const ne = state.ne;
   if (!ne || !ne.doc) return;
-  askCommand("ne-cmd", { action: "notes_save", expect: ne.doc.hash, text: ne.text == null ? ne.doc.text : ne.text }, ne, paintNotesEditor);
+  const doc = pieceDoc(ne);
+  askCommand("ne-cmd", { action: "notes_save", piece: ne.piece, expect: doc.hash, text: ne.text == null ? doc.text : ne.text }, ne, paintNotesEditor);
 }
 
 function paintNotesEditor() {
   const ne = state.ne;
   if (state.sheetKind !== "notes" || !ne || !$("ne-sheet")) return;
-  const view = notesEditorView(ne.doc, ne.text, { saving: ne.running, failure: ne.failure, closing: ne.closing, demo: state.demo,
+  const view = notesEditorView(ne.doc ? pieceDoc(ne) : null, ne.text, { saving: ne.running, failure: ne.failure, closing: ne.closing, demo: state.demo,
     refused: ne.refused });
+  const pieces = notesPieceTabs(ne.doc);  // lift brief 1, row 11: a tab per piece, its count and cap; Grok's warning
+  setChildren($("ne-tabs"), pieces.tabs.map((t) => h("button", { class: "tab", type: "button", role: "tab", id: `ne-tab-${t.key}`,
+    "aria-selected": t.key === ne.piece ? "true" : "false", title: t.count, onclick: () => switchNotesPiece(t.key) },
+  t.label, h("span", { class: "tab-count", text: ` ${t.count}` }))));
+  $("ne-imported").textContent = pieces.imported || "";
+  const tab = pieces.tabs.find((t) => t.key === ne.piece);
   const stateLine = $("ne-state");
   stateLine.className = `np-hint tone-${view.stateTone || "muted"}`;
   stateLine.textContent = view.loading ? "Reading the notes…" : [view.state, view.where].filter(Boolean).join(" · ");
   setChildren($("ne-counts"), view.loading ? [] : [
     h("div", { class: "notes-sections" }, view.sections.map((sec) => h("span", { class: "pill" }, sec.title, h("b", { text: sec.chars })))),
     h("div", { class: "np-hint", text: view.total })]);
-  $("ne-grok").textContent = view.grok || "";
+  $("ne-grok").textContent = [tab && tab.warning, view.grok].filter(Boolean).join(" ");
   const save = $("ne-save");
   save.setAttribute("aria-disabled", view.canSave ? "false" : "true");
   save.classList.toggle("is-off", !view.canSave);
@@ -5296,14 +5863,15 @@ function paintNotesEditor() {
 async function saveNotes() {
   const ne = state.ne;
   if (!ne || !ne.doc) return;
-  const view = notesEditorView(ne.doc, ne.text, { saving: ne.running, demo: state.demo });
+  const doc = pieceDoc(ne);
+  const view = notesEditorView(doc, ne.text, { saving: ne.running, demo: state.demo });
   if (!view.canSave) { if (state.demo) toast("Demo: nothing runs."); return; }
   ne.running = true;
   ne.failure = null;
   paintNotesEditor();
   let result;
   try {
-    result = await runProjectAction({ action: "notes_save", expect: ne.doc.hash, text: ne.text });
+    result = await runProjectAction({ action: "notes_save", piece: ne.piece, expect: doc.hash, text: ne.text });
   } catch (e) {
     ne.running = false;
     ne.failure = { title: "Not run", message: e.message, exit: null, code: null };
@@ -5315,7 +5883,7 @@ async function saveNotes() {
     ne.doc = null;
     await loadNotesDoc();  // the router's counts and hash for what was saved
     await loadStatus();
-    if (state.ne === ne) { ne.text = ne.doc ? ne.doc.text : ne.text; ne.closing = false; paintNotesEditor(); refreshNotesCommand(); }
+    if (state.ne === ne) { delete ne.edits[ne.piece]; ne.text = ne.doc ? pieceDoc(ne).text : ne.text; ne.closing = false; paintNotesEditor(); refreshNotesCommand(); }
     toast("Router notes saved: they go with every task from the next one on");
     return;
   }
@@ -6814,6 +7382,10 @@ async function runAction(task, request) {
   schedulePoll(800);
 }
 
+function statusOpenTasks() {
+  return (state.status && state.status.open_tasks) || [];  // lift brief 1, riders 39 and 40
+}
+
 function goToTask(taskId) {
   return jumpToTask(taskId);
 }
@@ -6827,10 +7399,10 @@ async function jumpToTask(taskId, n = null) {
     try { task = await api(`/api/task/${encodeURIComponent(taskId)}`); } catch (e) { task = null; }
     if (ticket !== jumps) return;
   }
-  const missing = () => {
+  const missing = (readFailed = false) => {
     state.focusTask = null;
     const shown = n == null && task ? task.n : n;
-    toast(shown == null ? "That task could not be found" : `#${shown} could not be found`);
+    toast(jumpMissWords(shown, readFailed));  // lift brief 1, rider 38
   };
   if (!task) { missing(); return; }
   if (state.heldCard && state.heldCard.id === taskId) state.heldCard = null;
@@ -6856,7 +7428,7 @@ async function jumpToTask(taskId, n = null) {
     if (step === "gone") { missing(); return; }
     await (history ? loadHistory({ more: true }) : (viewReading = loadViewRead({ more: true })));
     if (moved()) return;
-    if (nextPage() === next) { missing(); return; }  // a read that failed moves nothing on
+    if (nextPage() === next) { missing(true); return; }  // a read that failed moves nothing on
   }
   if (state.heldCard && state.heldCard.id === taskId) return;  // a read's own redraw already reached it
   state.focusTask = { id: taskId, until: Date.now() + 10000 };  // the timer restarts after the last read
@@ -6897,7 +7469,7 @@ async function askNotify() {
 }
 
 function notifyNew() {
-  const items = needsYouList(state.tasks).you;
+  const items = needsYouList(state.tasks, statusOpenTasks()).you;
   if (!state.notifyReady) {  // what already needed you when the page opened is on the page, not news
     items.forEach((i) => state.notified.add(i.key));
     state.notifyReady = true;
@@ -7066,9 +7638,8 @@ function renderStream({ follow = true } = {}) {
     const project = state.project && state.view === "chat" ? ((state.status && state.status.projects) || []).find((p) => p.name === state.project) : null;
     const read = state.viewRead;
     const logError = state.logError || (read && read.error);
-    const reading = !logError && read && !read.pages && read.key.startsWith("chat:") && ((state.status && state.status.chats) || []).some((c) => c.name === state.chat);
-    items.push(h("div", { class: "empty", id: project ? "np-empty-card" : null, text: logError ? `The log could not be read: ${logError}`
-      : reading ? "Loading this chat's tasks…" : project ? emptyProjectWords(project) : "No tasks here yet. Type below and press Enter." }));
+    const chatKnown = ((state.status && state.status.chats) || []).some((c) => c.name === state.chat);
+    items.push(h("div", { class: "empty", id: project ? "np-empty-card" : null, text: emptyStreamWords({ logError, read, project, chatKnown }) }));
   }
   items.push(...tasks.map(taskCard));
   items.push(...state.pending.map(pendingCard));
@@ -7249,6 +7820,12 @@ function renderComposer() {
   setChildren(ideaPill, state.idea ? [h("span", { text: ideaPillWords(state.idea) }),
     h("button", { class: "x", type: "button", "aria-label": "Send it as plain text, leaving the idea alone",
       onclick: () => { state.idea = null; refreshCommand(); renderComposer(); } }, "×")] : []);
+  const bookPills = $("playbook-pills");  // lift brief 1, row 11: "Playbook: break-ui ×" per pill, newest last
+  const books = state.playbooks || [];
+  bookPills.hidden = !books.length;
+  setChildren(bookPills, books.map((name) => h("span", { class: "chip-tag pill-playbook" }, h("span", { text: `Playbook: ${name}` }),
+    h("button", { class: "x", type: "button", "aria-label": `Don't send the ${name} playbook`,
+      onclick: () => { state.playbooks = (state.playbooks || []).filter((n) => n !== name); refreshCommand(); renderComposer(); } }, "×"))));
   const modelPills = $("model-pills");  // brief 33.3 (decision 12): "Claude: Haiku ×" per chosen agent; nothing while the defaults apply
   const pills = modelPillViews(state.models, status);
   modelPills.hidden = !pills.length;
@@ -7328,6 +7905,28 @@ function renderTeam() {
     chip.shortcut ? h("span", { class: "key", text: chip.shortcut }) : null)),
     modelsMenuButton(status),  // brief 33.3 (decision 12): Models… last
     h("div", { class: "team-foot", text: "Each team's chain shows on hover." })));  // UI A row 14 (A14)
+  }
+  const conn = connectorChipView(state, status);  // the connector brief (row 8): beside the team chip
+  if (conn.shown) {
+    parts.push(h("button", { class: `team-btn conn-btn${conn.picked.length ? " lit" : ""}`, type: "button", id: "conn-btn",
+      "aria-haspopup": "menu", "aria-expanded": state.connMenu ? "true" : "false", "aria-disabled": conn.disabled ? "true" : null,
+      title: conn.why || "Connectors this task may read from before its build",
+      onclick: (e) => { e.stopPropagation(); if (conn.disabled) { toast(conn.why); return; } state.connMenu = !state.connMenu; renderTeam(); } },
+    h("span", { text: conn.label }), h("span", { class: "caret", "aria-hidden": "true" }, icon("chevron"))));
+    if (state.connMenu && !conn.disabled) {
+      parts.push(h("div", { class: "team-menu conn-menu", role: "menu", "aria-label": "Connectors" }, conn.items.map((item) => h("button", {
+        class: "team-item", type: "button", role: "menuitemcheckbox", "aria-checked": item.picked ? "true" : "false",
+        "aria-disabled": item.disabled ? "true" : null, title: item.why || item.state,
+        onclick: (e) => {
+          e.stopPropagation();
+          if (item.disabled) { toast(`${item.name}: ${item.why}`); return; }
+          const picked = new Set(state.connectors || []);
+          if (picked.has(item.name)) picked.delete(item.name); else picked.add(item.name);
+          state.connectors = [...picked];
+          renderTeam();
+          refreshCommand();
+        } }, h("span", { class: "name", text: item.name }), item.why ? h("span", { class: "why", text: item.why }) : null))));
+    }
   }
   setChildren($("team"), parts);
   // UI A row 9 (A14): a preset's slots on their own line under the box, real selects, today's ids; only with a preset chosen
@@ -8089,8 +8688,11 @@ async function openSetup(focus = null) {
   return openSettings(settingsTabFor(focus));
 }
 
-const SETTINGS_TABS = [["setup", "Setup"], ["history", "History"], ["notes", "Router notes"], ["models", "Models"], ["memory", "Memory"]];
-const SINGLE_ROW_TABS = ["notes", "models", "memory"];
+const SETTINGS_TABS = [["setup", "Setup"], ["history", "History"], ["notes", "Router notes"], ["connectors", "Connectors"],
+  ["commands", "Commands"], ["playbooks", "Playbooks"],  // lift brief 1, row 11: each its own tab, beside Connectors
+  ["subagents", "Sub-agents"],  // lift brief 3, row 6: the switch and the limit
+  ["models", "Models"], ["memory", "Memory"]];  // the connector brief (row 8): Connectors beside Models
+const SINGLE_ROW_TABS = ["notes", "connectors", "models", "memory"];
 
 function localClock(iso) {
   const d = new Date(iso || "");
@@ -8127,6 +8729,10 @@ function settingsRow(row, sections) {
       : state.setupError ? `The steps couldn't be read: ${state.setupError}` : "Loading the steps…" })));
   if (row.key === "models") {  // brief 33.3 (decision 12): the defaults read only, the selects and the Fable switch, in the body
     details.insertBefore(modelsRowBody(state.status), details.lastElementChild);
+    return details;
+  }
+  if (row.key === "connectors") {  // the connector brief (row 8): each connector, its tools, Remove, then Add
+    details.insertBefore(connectorsRowBody(state.status), details.lastElementChild);
     return details;
   }
   if (row.key === "notes") {  // brief 30 (decision 10): the router notes' Edit, outside the summary as the switch is
@@ -8190,8 +8796,229 @@ function settingsView(head) {
       onclick: () => { state.settingsTab = key; renderStream({ follow: false }); document.scrollingElement.scrollTop = 0; } }, label))));
   const one = (key) => rows.filter((r) => r.key === key).map((row) => settingsRow(row, sections));
   const body = tab === "setup" ? settingsSetup(rows, sections) : tab === "history" ? settingsHistory()
+    : tab === "commands" ? [commandsTab(state.status), setupSection(sections, "Commands")]
+    : tab === "playbooks" ? [playbooksTab(state.status), setupSection(sections, "Playbooks")]
+    : tab === "subagents" ? [subagentsTab(state.status), setupSection(sections, "Sub-agents")]
     : tab === "memory" ? [one(tab), memoryControl()] : one(tab);
   return [head, h("div", { class: "settings-page", role: "tabpanel", "aria-labelledby": `settings-tab-${tab}` }, body)];
+}
+
+// ---------- Settings → Commands and Settings → Playbooks (lift brief 1, row 11) ----------
+
+async function settingsRun(request, done) {
+  // one sr commands or sr playbooks command; a refusal shows the router's words; status read again after
+  if (state.demo) { toast("Demo: nothing runs."); return; }
+  state.setRunning = true;
+  renderSetup();
+  let result;
+  try { result = await runProjectAction(request); } catch (e) { result = { code: null, env: {}, message: e.message }; }
+  state.setRunning = false;
+  state.setFailure = result.code === 0 ? null : { tab: state.settingsTab, message: result.message };
+  if (result.code === 0) { toast(result.message || "Done."); if (done) done(); }
+  await loadStatus();
+  renderSetup();
+}
+
+function settingsFailure(tab) {
+  return state.setFailure && state.setFailure.tab === tab
+    ? h("p", { class: "conn-note is-bad", id: `${tab}-failure`, role: "alert", text: state.setFailure.message }) : null;
+}
+
+function subagentsTab(status) {
+  // lift brief 3, row 6 (Q14): the row of its own, its switch at the right of its header as Memory's is; Most per call
+  // with Save; the lines; why, when Claude's check hasn't passed (the switch still works)
+  const view = subagentsRowView(status, state.subagentsTyped == null ? null : state.subagentsTyped,
+    { running: state.setRunning || state.demo || state.restarted });
+  const flip = () => { if (!view.switchDisabled) settingsRun(view.switchRequest); };
+  const save = () => { if (view.canSave) settingsRun(view.saveRequest, () => { state.subagentsTyped = null; }); };
+  return h("div", { class: "conn-body", id: "subagents-tab" },
+    h("section", { class: "conn-card", "aria-label": "Sub-agents" },
+      h("div", { class: "conn-card-head" }, h("span", { class: "conn-name", text: "Sub-agents" }),
+        h("button", { class: `mem-switch${view.on ? " on" : ""}`, type: "button", role: "switch", id: "subagents-switch",
+          "aria-checked": view.on ? "true" : "false", "aria-label": "Sub-agents",
+          "aria-disabled": view.switchDisabled ? "true" : null, title: `Runs sr subagents ${view.to}`, onclick: flip },
+        h("span", { class: "mem-switch-label", text: view.switchLabel }),
+        h("span", { class: "mem-switch-track", "aria-hidden": "true" }, h("span", { class: "mem-switch-knob" })))),
+      h("p", { class: "panel-note", id: "subagents-line", text: view.line }),
+      h("p", { class: "conn-meta", id: "subagents-only", text: view.only }),
+      view.why ? h("p", { class: "conn-note is-warn", id: "subagents-why", text: view.why }) : null,
+      h("div", { class: "conn-tool-row" },
+        h("label", { class: "conn-tool-name", for: "subagents-max", text: view.maxLabel }),
+        h("input", { class: "np-input subagents-max", id: "subagents-max", inputmode: "numeric", autocomplete: "off",
+          "aria-describedby": "subagents-warning", value: view.typed,
+          oninput: (e) => { state.subagentsTyped = e.target.value; renderSetup(); } }),
+        h("button", { class: "btn btn-quiet btn-small", type: "button", id: "subagents-save", disabled: !view.canSave,
+          onclick: save }, "Save")),
+      h("p", { class: "conn-meta", id: "subagents-warning", text: view.warning })),
+    settingsFailure("subagents"));
+}
+
+function commandsTab(status) {
+  // the commands check's state, the sites with Remove behind a confirm, Add (a host), and the change log folded
+  const view = commandsTabView(status);
+  const busy = state.setRunning || state.demo || state.restarted;
+  const host = h("input", { class: "np-input", id: "commands-host", autocomplete: "off", placeholder: "pypi.org",
+    "aria-label": "A site to add", value: state.commandsHost || "", oninput: (e) => { state.commandsHost = e.target.value; } });
+  const add = () => settingsRun({ action: "commands_add", host: (state.commandsHost || "").trim() }, () => { state.commandsHost = ""; });
+  return h("div", { class: "conn-body", id: "commands-tab" },
+    h("p", { class: `conn-note ${/: on /.test(view.state) ? "" : "is-warn"}`, id: "commands-state", text: view.state }),
+    view.chatgpt ? h("p", { class: `conn-note ${/: on /.test(view.chatgpt) ? "" : "is-warn"}`, id: "commands-state-chatgpt",
+      text: view.chatgpt }) : null,
+    h("p", { class: "panel-note", text: "Claude's and ChatGPT's builder calls may run commands in their copy, in a sandbox that reaches only these sites. Every command and its output is kept with the task." }),
+    h("section", { class: "conn-card", "aria-label": "Sites commands may reach" },
+      h("div", { class: "conn-card-head" }, h("span", { class: "conn-name", text: "Sites commands may reach" })),
+      view.domains.length ? view.domains.map((d) => h("div", { class: "conn-tool-row" },
+        h("span", { class: "conn-tool-name mono", text: d }),
+        state.commandsRemove === d
+          ? h("span", { class: "conn-head-actions" }, h("span", { class: "conn-meta", text: `Remove ${d}?` }),
+            h("button", { class: "btn btn-small", type: "button", disabled: busy,
+              onclick: () => settingsRun({ action: "commands_remove", host: d }, () => { state.commandsRemove = null; }) }, "Remove"),
+            h("button", { class: "btn btn-quiet btn-small", type: "button", onclick: () => { state.commandsRemove = null; renderSetup(); } }, "Keep it"))
+          : h("button", { class: "btn btn-quiet btn-small", type: "button", disabled: busy,
+            onclick: () => { state.commandsRemove = d; renderSetup(); } }, "Remove")))
+        : h("p", { class: "conn-note", text: "No site: commands reach nothing outside the copy." })),
+    settingsFailure("commands"),
+    h("section", { class: "conn-card conn-add", "aria-label": "Add a site" },
+      h("label", { class: "np-field", for: "commands-host" }, h("span", { class: "np-label", text: "Add a site (a plain name, no https://)" }), host),
+      h("div", { class: "conn-add-foot" }, h("button", { class: "btn", type: "button", id: "commands-add", disabled: busy, onclick: add },
+        state.setRunning ? "Adding…" : "Add"))),
+    view.changes.length ? h("details", { class: "conn-off", id: "commands-changes" }, h("summary", { text: `Changes (${view.changes.length})` }),
+      view.changes.map((c, i) => h("div", { class: "conn-meta", text: `${localDay(view.changeTimes[i])} ${c}`.trim() }))) : null);
+}
+
+function setupSection(sections, name) {
+  // lift brief 1, row 12: the tab's own words from docs/SETUP.md, folded under it
+  return h("details", { class: "setup-row tone-muted", id: `setup-${name.toLowerCase()}` },
+    h("summary", {}, h("span", { class: "setup-name", text: "How it works" })),
+    h("div", { class: "setup-body result" }, sections[name] ? renderMarkdown(sections[name])
+      : h("p", { class: "panel-note", text: state.setupText != null ? "No section for it in docs/SETUP.md." : "Loading the steps…" })));
+}
+
+function localDay(iso) {
+  const d = new Date(iso || "");
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+}
+
+function playbooksTab(status) {
+  // each playbook with its command (changeable), size, left-out files and Remove; Add by name; each project's defaults
+  const view = playbooksTabView(status);
+  const busy = state.setRunning || state.demo || state.restarted;
+  const name = h("input", { class: "np-input", id: "playbooks-name", autocomplete: "off", placeholder: "break-ui",
+    "aria-label": "A skill's name in ~/.claude/skills", value: state.playbookName || "", oninput: (e) => { state.playbookName = e.target.value; } });
+  const projects = ((status && status.projects) || []).map((p) => p.name).filter(Boolean);
+  return h("div", { class: "conn-body", id: "playbooks-tab" },
+    h("p", { class: "panel-note", text: "Your own skills, added one by name from ~/.claude/skills as a copy of SKILL.md. Type a playbook's command in the box to send it with a task, up to 3. A money skill is never added." }),
+    view.rows.length ? view.rows.map((r) => h("section", { class: "conn-card", "aria-label": r.name },
+      h("div", { class: "conn-card-head" }, h("span", { class: "conn-name", text: r.name }),
+        h("span", { class: "conn-meta", text: r.size }),
+        h("span", { class: "conn-head-actions" }, state.playbookRemove === r.name
+          ? [h("span", { class: "conn-meta", text: `Remove ${r.name}?` }),
+            h("button", { class: "btn btn-small", type: "button", disabled: busy,
+              onclick: () => settingsRun({ action: "playbooks_remove", name: r.name }, () => { state.playbookRemove = null; }) }, "Remove"),
+            h("button", { class: "btn btn-quiet btn-small", type: "button", onclick: () => { state.playbookRemove = null; renderSetup(); } }, "Keep it")]
+          : h("button", { class: "btn btn-quiet btn-small", type: "button", disabled: busy,
+            onclick: () => { state.playbookRemove = r.name; renderSetup(); } }, "Remove"))),
+      h("div", { class: "conn-tool-row" }, h("span", { class: "conn-meta", text: "Command" }),
+        h("input", { class: "np-input mono", id: `playbook-cmd-${r.name}`, autocomplete: "off", value: r.command, "aria-label": `${r.name}'s command`,
+          onchange: (e) => { const v = e.target.value.trim(); if (v && v !== r.command) settingsRun({ action: "playbooks_command", name: r.name, command: v }); } })),
+      r.leftOut ? h("p", { class: "conn-meta", text: r.leftOut }) : null))
+      : h("p", { class: "conn-note", text: "No playbooks yet." }),
+    settingsFailure("playbooks"),
+    h("section", { class: "conn-card conn-add", "aria-label": "Add a playbook" },
+      h("label", { class: "np-field", for: "playbooks-name" }, h("span", { class: "np-label", text: "Add a skill by name" }), name),
+      h("div", { class: "conn-add-foot" }, h("button", { class: "btn", type: "button", id: "playbooks-add", disabled: busy,
+        onclick: () => settingsRun({ action: "playbooks_add", name: (state.playbookName || "").trim() }, () => { state.playbookName = ""; }) },
+      state.setRunning ? "Adding…" : "Add"))),
+    view.rows.length && projects.length ? h("section", { class: "conn-card", "aria-label": "A project's playbooks" },
+      h("div", { class: "conn-card-head" }, h("span", { class: "conn-name", text: "A project's playbooks (ride every task of it)" })),
+      projects.map((project) => {
+        const on = (view.projects.find((x) => x.project === project) || { names: [] }).names;
+        return h("div", { class: "conn-tool-row" }, h("span", { class: "conn-tool-name", text: project }),
+          h("span", { class: "conn-head-actions" }, view.rows.map((r) => h("label", { class: "conn-meta" },
+            h("input", { type: "checkbox", checked: on.includes(r.name) ? true : null, disabled: busy || (!on.includes(r.name) && on.length >= PLAYBOOKS_MOST),
+              onchange: (e) => settingsRun({ action: "playbooks_project", project,
+                names: e.target.checked ? [...on, r.name] : on.filter((n) => n !== r.name) }) }), ` ${r.name}`))));
+      })) : null);
+}
+
+// ---------- Settings → Connectors (the connector brief, row 8) ----------
+
+async function connectorsRun(request, done) {
+  // one sr connectors command; the router's words on a refusal ("refused" for never_connect's); status read again after
+  if (state.demo) { toast("Demo: nothing runs."); return; }
+  state.connRunning = true;
+  renderSetup();
+  let result;
+  try { result = await runProjectAction(request); } catch (e) { result = { code: null, env: {}, message: e.message }; }
+  state.connRunning = false;
+  state.connFailure = result.code === 0 ? null : { message: result.env && result.env.reason_code === "connector_refused"
+    ? `refused: ${result.message}` : result.message };
+  if (result.code === 0) { toast(result.message || "Done."); if (done) done(); }
+  await loadStatus();
+  renderSetup();
+}
+
+function connectorToolRow(c, x) {
+  return h("div", { class: "conn-tool-row" },
+    h("div", { class: "conn-tool-main" },
+      h("span", { class: "conn-tool-name mono", text: x.name }),
+      h("span", { class: `conn-badge ${x.readOnly ? "is-read" : "is-write"}`, title: "The server's own mark", text: x.mark }),
+      x.drifted ? h("span", { class: "conn-badge is-drift", text: `drifted: ${x.drifted}` }) : null,
+      x.auto ? h("span", { class: "conn-kind-fixed", text: x.words })
+        : h("select", { class: "select conn-kind", id: `conn-kind-${c.name}-${x.name}`, "aria-label": `${x.name}'s kind`, disabled: state.connRunning,
+          onchange: (e) => connectorsRun({ action: "connectors_tools", name: c.name, tool: x.name, kind: e.target.value }) },
+        x.options.map((o) => h("option", { value: o.value, selected: o.selected, disabled: o.disabled, title: o.title }, o.value)))),
+    x.description ? h("details", { class: "conn-desc" }, h("summary", { text: "What the server says it does" }),
+      h("p", { class: "conn-desc-text", text: x.description })) : null);
+}
+
+function connectorsRowBody(status) {
+  const views = connectorsRowView(status);
+  const add = state.connAdd || (state.connAdd = { url: "", name: "", keyName: "" });
+  const list = views.map((c) => h("section", { class: `conn-card conn-${c.tone}`, id: `conn-${c.name}`, "aria-label": c.name },
+    h("div", { class: "conn-card-head" },
+      h("span", { class: "conn-light", "aria-hidden": "true" }),
+      h("span", { class: "conn-name", text: c.name }),
+      h("span", { class: "conn-badge", text: c.state }),
+      h("span", { class: "conn-meta", text: c.key }),
+      c.checked ? h("span", { class: "conn-meta", text: `checked ${localClock(c.checked)}` }) : null,
+      h("span", { class: "conn-head-actions" }, state.connRemove === c.name
+        ? [h("span", { class: "conn-meta", text: "Remove it and its key?" }),
+          h("button", { class: "btn btn-danger btn-small", type: "button", id: `conn-remove-yes-${c.name}`, disabled: state.connRunning,
+            onclick: () => connectorsRun({ action: "connectors_remove", name: c.name }, () => { state.connRemove = null; }) }, "Remove"),
+          h("button", { class: "btn btn-quiet btn-small", type: "button", onclick: () => { state.connRemove = null; renderSetup(); } }, "Keep it")]
+        : h("button", { class: "btn btn-quiet btn-small", type: "button", id: `conn-remove-${c.name}`,
+          onclick: () => { state.connRemove = c.name; renderSetup(); } }, "Remove"))),
+    c.why ? h("p", { class: "conn-note is-bad", text: c.why }) : null,
+    c.drift.length ? h("p", { class: "conn-note is-warn", text: `Changed at the last check: ${c.drift.join("; ")}` }) : null,
+    c.on.length ? h("div", { class: "conn-tools" }, h("div", { class: "conn-tools-head", text: "Allowed" }), c.on.map((x) => connectorToolRow(c, x)))
+      : h("p", { class: "conn-note", text: "No tool allowed yet: pick read or write below." }),
+    c.off.length ? h("details", { class: "conn-off" }, h("summary", { text: `${c.off.length} ${c.off.length === 1 ? "tool" : "tools"} off` }),
+      h("div", { class: "conn-tools" }, c.off.map((x) => connectorToolRow(c, x)))) : null));
+  const key = h("input", { class: "np-input", id: "conn-key", type: "password", autocomplete: "off", "aria-label": "The key (stays on stdin)",
+    placeholder: "none for a keyless server" });
+  const field = (id, label, value, set, hint) => h("label", { class: "np-field", for: id }, h("span", { class: "np-label", text: label }),
+    h("input", { class: "np-input", id, autocomplete: "off", placeholder: hint, value, oninput: (e) => set(e.target.value) }));
+  const save = () => {
+    const request = { action: "connectors_add", name: add.name.trim(), url: add.url.trim(), key_name: add.keyName.trim() || null,
+      key: key.value || null };
+    key.value = "";  // the field clears at Save, whatever the result; nothing keeps the key
+    connectorsRun(request, () => { state.connAdd = null; });
+    request.key = null;
+  };
+  return h("div", { class: "conn-body" }, list,
+    state.connFailure ? h("p", { class: "conn-note is-bad", id: "conn-failure", text: state.connFailure.message }) : null,
+    h("section", { class: "conn-card conn-add", "aria-label": "Add a connector" },
+      h("div", { class: "conn-card-head" }, h("span", { class: "conn-name", text: "Add a connector" })),
+      h("div", { class: "conn-add-grid" },
+        field("conn-url", "URL", add.url, (v) => { add.url = v; }, "https://…"),
+        field("conn-name", "Name", add.name, (v) => { add.name = v; }, "lower case, digits, -"),
+        field("conn-key-name", "Key's name in .env", add.keyName, (v) => { add.keyName = v; }, "like GARDEN_KEY"),
+        h("label", { class: "np-field", for: "conn-key" }, h("span", { class: "np-label", text: "Key" }), key)),
+      h("div", { class: "conn-add-foot" },
+        h("p", { class: "conn-meta", text: "Every tool starts off. Auto (pinned arguments) is set in Terminal only." }),
+        h("button", { class: "btn", type: "button", id: "conn-save", disabled: state.connRunning || state.demo, onclick: save },
+          state.connRunning ? "Adding…" : "Add"))));
 }
 
 // ---------- the Models sheet and Setup's Models row (brief 33.3, decisions 6, 11 and 12) ----------
@@ -8479,7 +9306,19 @@ function dismissRefusal(id) {
   renderStream();
 }
 
+function applyPlaybookSlashes(atEnd) {
+  // lift brief 1, row 11: a whole /<command> at the start of a word becomes its playbook's pill, out of the text
+  const found = takePlaybookSlashes(state.text, state.status, state.playbooks || [], { atEnd });
+  if (found.refused) toast(found.refused);
+  if (found.text === state.text && found.playbooks.length === (state.playbooks || []).length) return false;
+  state.text = found.text;
+  state.playbooks = found.playbooks;
+  $("prompt").value = found.text;
+  return true;
+}
+
 function applySlash(atEnd = false) {
+  if (applyPlaybookSlashes(atEnd)) { renderComposer(); refreshCommand(); }
   const presetNames = ((state.status && state.status.presets) || []).map((p) => p.name);
   const parsed = parseComposer(state.text, presetNames, { atEnd });
   if (!parsed.slash) return false;
@@ -8545,6 +9384,7 @@ function demoParts(request) {
   for (const [agent, model] of Object.entries(request.models || {}).sort()) {  // brief 33.3: as page_commands orders them
     parts.push({ text: "--model", added: false }, { text: `${agent}=${model}`, added: false });
   }
+  for (const name of request.playbooks || []) parts.push({ text: "--playbook", added: false }, { text: name, added: false });  // lift brief 1
   parts.push({ text: "--", added: false }, { text: shellQuote(request.text), added: false });
   return parts;
 }
@@ -8569,7 +9409,7 @@ async function send() {
     state.text = "";
     $("prompt").value = "";
     state.files = [];
-    Object.assign(state, { from: null, idea: null, step: null, models: null, fillPlaceholder: null });  // brief 33: the pills went with it
+    Object.assign(state, { from: null, idea: null, step: null, models: null, playbooks: [], fillPlaceholder: null });  // brief 33: the pills went with it; lift 1: the playbooks
     state.skill = null;  // UI A row 1 (A13): back to Auto
     if (state.view === "settings") state.view = "chat";  // UI B N5: a page with no stream: go where the task is
     autosize();
@@ -8717,7 +9557,7 @@ async function poll() {
   }
   if (state.lastRouteTask) state.lastRouteTask = state.tasks.find((t) => t.task_id === state.lastRouteTask.task_id) || state.lastRouteTask;
   render();
-  schedulePoll(pollInterval(state.tasks, state.pending.length, state.actions.length, justClosed(before, state.tasks)));
+  schedulePoll(pollInterval(state.tasks, state.pending.length, state.actions.length, justClosed(before, state.tasks), statusOpenTasks()));
 }
 
 // ---------- the composer's input, files and keys ----------
@@ -8776,6 +9616,7 @@ function onKey(event) {
     if (state.navOpen) { toggleNav(false); return; }
     if (plusOpen()) { setPlus(false); document.querySelector(".plus-btn").focus(); return; }  // UI-1 row 5 (D2)
     if (state.teamMenu) { state.teamMenu = false; renderTeam(); return; }
+    if (state.connMenu) { state.connMenu = false; renderTeam(); return; }  // the connector brief: after the team menu
     if (state.stripOpen) { const box = `agent-box-${state.stripOpen}`; state.stripOpen = null; renderStrip(); focusId(box); return; }
     const other = openOtherBox();  // UI-1m (D25): an open Other box takes Esc first
     if (other) { closeOtherBox(other.taskId, other.k); return; }
@@ -8814,6 +9655,12 @@ function onKey(event) {
       return;
     }
     if (state.panel) { closePanel(); return; }
+    if (state.playbooks && state.playbooks.length) {  // lift brief 1, row 11: Esc removes the newest playbook pill
+      state.playbooks = state.playbooks.slice(0, -1);
+      renderComposer();
+      refreshCommand();
+      return;
+    }
     if (state.team !== "route") setTeam("route");
     // brief 33 (D's step 3; the rules' "Esc clears"): the box, its From and Idea pills and a fill's placeholder
     state.skill = null;  // UI A row 1: back to Auto, with the rest of the box
@@ -8930,6 +9777,7 @@ function wire() {
   });
   document.addEventListener("click", (e) => {
     if (state.teamMenu && !e.target.closest("#team")) { state.teamMenu = false; renderTeam(); }
+    if (state.connMenu && !e.target.closest("#team")) { state.connMenu = false; renderTeam(); }
     if (plusOpen() && !e.target.closest(".plus")) setPlus(false);  // UI-1 row 5 (D2)
     if (state.stripOpen && !e.target.closest("#strip")) { state.stripOpen = null; renderStrip(); }
     if (state.menu === PROJECT_MENU && !e.target.closest(".project-menu")) { state.menu = null; renderStream({ follow: false }); }  // UI-1 row 14

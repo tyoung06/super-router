@@ -3,7 +3,8 @@ Hindsight ranks best, then the 2 newest of the rest, all shown newest first (`me
 replay calls too); the block's line says the newer entry stands where two disagree. Every value here is invented."""
 from router import memory
 
-LINE = "Where two entries disagree, trust the newer one unless this task says otherwise."
+LINE = ("Where two entries disagree, trust the newer one unless this task says otherwise; an entry marked failed or "
+        "not landed is not a checked result and never outranks one.")  # the connector brief, row 2 (rules 2.57)
 
 
 def _e(n):

@@ -35,6 +35,9 @@ class World:
                             self.label(text, task_id=task_id, tokens_this_month=tokens_this_month))
         monkeypatch.setattr(cli, "_workers", lambda environ, model, cursor_model=None: (self.worker, self.chatgpt, None))
         monkeypatch.setattr(cli.chatgpt_worker, "login_status", lambda *a, **k: True)
+        # lift brief 2, row 8: Cursor checks last in line now; this world has no Cursor worker, so it is signed out
+        monkeypatch.setitem(cli.online.CHECKS, "cursor",
+                            lambda: cli.online.Answer((False, "not signed in (agent login)"), "signed_out"))
         monkeypatch.setattr(cli.inbox, "fetch_issues", lambda *a, **k: self.hook.fetch())
         monkeypatch.setattr(cli.inbox, "close_issue", lambda number, *a, **k: self.hook.close(number))
         monkeypatch.setattr(cli.requests, "post", lambda *a, **k: self.hook.post(*a, **k))

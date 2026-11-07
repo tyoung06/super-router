@@ -95,6 +95,53 @@ def never_run_env():
     return [v.strip() for v in value], None
 
 
+# The connector brief (row 4): the words `sr connectors add` refuses in a server's host or name, in this Mac's local file
+# only (the owner sets it; the tracked file and the code name none). A missing key is an empty list; anything but a list of
+# words refuses every Add until it is fixed.
+NEVER_CONNECT_KEY = "never_connect"
+
+
+def never_connect():
+    """(the words, None), or (None, why) when the setting isn't a list of words."""
+    value = _load(LOCAL_PATH).get(NEVER_CONNECT_KEY)
+    if value is None:
+        return [], None
+    if not isinstance(value, list) or not all(isinstance(v, str) and v.strip() for v in value):
+        return None, f"{NEVER_CONNECT_KEY} in this Mac's local settings isn't a list of words"
+    return [v.strip() for v in value], None
+
+
+# The connector brief (rules 2.57, Connectors): the limits on a task's connector calls, in config/settings.json.
+CONNECTOR_DEFAULTS = {"connector_calls_max": 5, "connector_data_max": 50000, "connector_writes_max": 10,
+                      "connector_code_max": 4000, "connector_check_minutes": 10}
+
+
+def connector_setting(name):
+    """(value, where it came from) for one of CONNECTOR_DEFAULTS. KeyError on any other name."""
+    default = CONNECTOR_DEFAULTS[name]
+    doc = _read()
+    if name not in doc:
+        return default, "default"
+    if _positive_int(doc[name]):
+        return doc[name], SOURCE
+    return default, f"default; {name} in {SOURCE} is not a positive whole number"
+
+
+# Lift brief 1, row 2 (rules 2.60, Limits): the stuck watcher and the per-call ceiling, in whole minutes
+LIMIT_DEFAULTS = {"stuck_minutes": 10, "call_ceiling_minutes": 60}
+
+
+def limit_setting(name):
+    """(value, where it came from) for one of LIMIT_DEFAULTS. KeyError on any other name."""
+    default = LIMIT_DEFAULTS[name]
+    doc = _read()
+    if name not in doc:
+        return default, "default"
+    if _positive_int(doc[name]):
+        return doc[name], SOURCE
+    return default, f"default; {name} in {SOURCE} is not a positive whole number"
+
+
 # Build brief 26 (decision 8): where `sr project new` makes a project's folder. Optional; the default lives here, so the
 # tracked settings file needs no key. A value that is not absolute once `~` is expanded refuses every `new`.
 PROJECTS_ROOT_KEY = "projects_root"
@@ -158,6 +205,33 @@ def memory_problem():
     return MEMORY_PROBLEM if "memory" in doc and doc["memory"] not in MEMORY_MODES else None
 
 
+SUBAGENTS_KEY, SUBAGENTS_MAX_KEY = "subagents", "subagents_max"  # lift brief 3, row 4 (Q12, Q13): local settings only
+SUBAGENTS_DEFAULT_MAX = 3  # the owner's answer 5
+SUBAGENTS_PROBLEM = "the subagents setting isn't on or off, so sub-agents are off"
+SUBAGENTS_MAX_PROBLEM = "subagents_max isn't a whole number from 1, so it reads 3"
+
+
+def subagents():
+    """(on, problem): `subagents` reads `on` or `off`; missing reads off; any other value reads off, with the line status
+    says (never echoing the value)."""
+    doc = _read()
+    if SUBAGENTS_KEY not in doc:
+        return False, None
+    value = doc[SUBAGENTS_KEY]
+    if value in ("on", "off"):
+        return value == "on", None
+    return False, SUBAGENTS_PROBLEM
+
+
+def subagents_max():
+    """(n, problem): `subagents_max`, any whole number from 1 (no ceiling); missing reads 3; a bad value reads 3, said."""
+    doc = _read()
+    if SUBAGENTS_MAX_KEY not in doc:
+        return SUBAGENTS_DEFAULT_MAX, None
+    value = doc[SUBAGENTS_MAX_KEY]
+    return (value, None) if _positive_int(value) else (SUBAGENTS_DEFAULT_MAX, SUBAGENTS_MAX_PROBLEM)
+
+
 class SettingsError(safety.SafeError):
     """Brief 27: the local settings file can't take the write (not a JSON object). Its bytes are left as they were."""
 
@@ -206,6 +280,39 @@ def set_memory(mode):
     return was, True
 
 
+def set_local_keys(keys):
+    """Lift brief 1 (`sr commands domains`): these keys in this Mac's local settings file, every other key and its value
+    kept in order, the file's mode kept (0600 when made), rewritten through a temporary file and `os.replace`. Not a JSON
+    object: SettingsError, nothing written. The tracked file is never written."""
+    path = Path(LOCAL_PATH)
+    try:
+        raw = path.read_text()
+    except FileNotFoundError:
+        raw = None
+    except OSError:
+        raise SettingsError(f"{LOCAL_NAME} could not be read") from None
+    if raw is None:
+        doc, perms = {}, 0o600
+    else:
+        try:
+            doc = json.loads(raw)
+        except ValueError:
+            raise SettingsError(f"{LOCAL_NAME} is not JSON") from None
+        if not isinstance(doc, dict):
+            raise SettingsError(f"{LOCAL_NAME} is not a JSON object")
+        perms = stat.S_IMODE(os.stat(path).st_mode)
+    doc.update(keys)
+    fd, temp = tempfile.mkstemp(dir=str(path.parent), prefix=".settings.local.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(json.dumps(doc, indent=2) + "\n")
+        os.chmod(temp, perms)
+        os.replace(temp, path)
+    except BaseException:
+        Path(temp).unlink(missing_ok=True)
+        raise
+
+
 def serve_port():
     """The port `sr serve` listens on, 127.0.0.1 only: a port number, else the default."""
     value = _read().get("serve_port")
@@ -234,7 +341,8 @@ def grok_prompt_limit():
 # Brief 30 (decisions 7 and 12): the router notes' cap (the whole file) and a project's notes' cap, in characters. Phase 0
 # proposed both from the log: 6,000 keeps a full file under half of a typical Claude prompt; 20,000 sits well above the
 # largest project's notes today (2,308).
-NOTES_DEFAULTS = {"notes_max": 6000, "project_notes_max": 20000, "spec_max": 6000}  # brief 33.2: the spec's cap
+NOTES_DEFAULTS = {"notes_max": 6000, "project_notes_max": 20000, "spec_max": 6000,
+                  "notes_piece_max": 8000}  # lift brief 1, row 8: each router notes piece  # brief 33.2: the spec's cap
 
 
 def notes_setting(name):

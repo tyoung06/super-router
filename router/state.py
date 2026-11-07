@@ -16,14 +16,19 @@ from router import log, plan_limit
 
 WAITING_ON = ("needs_label", "split_plan", "pick", "vote_pick", "grok", "piece", "probe", "memory",
               "land",  # brief 28 (decision 10): a delivered change waiting to be landed or discarded
-              "answers")  # brief 33.4 (decision 5): a plan that asked its questions
+              "answers",  # brief 33.4 (decision 5): a plan that asked its questions
+              "connector_write")  # the connector brief (row 9): a delivered result whose click write waits
 OUTCOMES = ("passed", "fixed", "failed_check", "returned", "cancelled", "timed_out", "picked", "tie", "skipped",
             "stopped", "unchecked", "plan_limit", "process_ended",
+            "stuck",  # lift brief 1, row 2 (2.60, Limits): its call had no output for stuck_minutes
+            "subagent_limit",  # lift brief 3, row 4 (Q13): a sub-agent past the limit started, so its call stopped
             "blocked")  # brief 29.1 (decision 17): the check said the doer lacked what it needed
 RESERVED = ()  # brief 22 made every reserved word happen
 # Jev answers that leave a task waiting for the owner's label (rules v2.28, Jev): the terminal asks, or it comes back.
 FLOOR_STATUSES = ("below_floor", "none_of_these", "error", "over_cap", "not_set_up")  # brief 24: no Jev key
 PROCESS_ENDED = "process_ended"  # brief 22: a call whose sr process ended while it ran (log.REASON_CODES)
+STUCK = "stuck"  # lift brief 1, row 2: a call stopped by the stuck watcher (router/callrun.py)
+SUBAGENT_LIMIT = "subagent_limit"  # lift brief 3, row 4: a call stopped at its sub-agent limit (router/claude_worker.py)
 _CHECK_OUTCOMES = {"passed": "passed", "fixed": "fixed", "failed": "failed_check"}  # any other check state: unchecked
 
 
@@ -48,7 +53,7 @@ def _skipped(plan, task_id):
     return bool(plan) and any(p["id"] == task_id and p["skipped"] for p in plan.get("pieces", []))
 
 
-def of(task, calls, *, plan=None, held=False, waiting=None, ordered=False):
+def of(task, calls, *, plan=None, held=False, waiting=None, ordered=False, writes_waiting=False):
     """The state of one task. `calls` are its call rows, oldest first. `plan` is the stored plan of a piece's split (for
     `skipped`); `held` says a queued piece waits for another piece's Grok call (the caller reads the siblings); `waiting`
     (brief 22) is `probe` or `memory` when the task's own run waits on that lock (router/locks.py, read by the caller);
@@ -65,6 +70,8 @@ def of(task, calls, *, plan=None, held=False, waiting=None, ordered=False):
     found = log.project_files_of(task) if "project_files" in task.keys() else None
     if status == "done" and found and found.get("state") == "waiting":  # brief 28: never both: the outcome comes after
         return State("land", None)
+    if status == "done" and writes_waiting:  # the connector brief (row 9): the caller reads the connector rows
+        return State("connector_write", None)
     if status == "returned":
         if mode == "auto":  # brief 34 (decision 1): a stopped run waits on the owner, whatever stopped it
             return State("auto", None)
@@ -102,6 +109,10 @@ def of(task, calls, *, plan=None, held=False, waiting=None, ordered=False):
         return State(None, "plan_limit")
     if view and view[-1]["status"] == "failed" and view[-1]["reason_code"] == PROCESS_ENDED:
         return State(None, "process_ended")  # brief 22 (decision 4): written only by `sr check`, from a dead run
+    if view and view[-1]["status"] == "failed" and view[-1]["reason_code"] == STUCK:
+        return State(None, STUCK)  # lift brief 1, row 2: comes back to the owner with Resume beside it
+    if view and view[-1]["status"] == "failed" and view[-1]["reason_code"] == SUBAGENT_LIMIT:
+        return State(None, SUBAGENT_LIMIT)  # lift brief 3, row 4: as stuck, Resume beside it
     if status == "failed":
         if task["check_state"] == log.BLOCKED:  # brief 29.1 (decision 17)
             return State(None, "blocked")

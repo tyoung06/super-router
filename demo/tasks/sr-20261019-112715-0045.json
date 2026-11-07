@@ -162,6 +162,9 @@
  "questions": null,
  "models": null,
  "auto": null,
+ "connectors": null,
+ "instructions": null,
+ "playbooks": null,
  "calls": [],
  "handoff": {
   "attached": false,

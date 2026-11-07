@@ -54,8 +54,7 @@ def test_two_copies_are_made_at_intake_each_with_its_own_record(project, conn, r
 
 
 @pytest.mark.parametrize("slots, words", [
-    ([("b", "grok")], "versus in file mode takes Claude and ChatGPT only (slot b holds Grok Bot)"),
-    ([("a", "cursor")], "cursor"),
+    ([("b", "grok")], "Grok can't build on a file-mode project (slot b)"),  # lift brief 2, row 5: Grok's own refusal
     ([("a", "chatgpt"), ("b", "chatgpt")], "both hold chatgpt"),
 ])
 def test_the_slot_rule_refuses_every_other_agent_in_file_mode(project, conn, runner, slots, words):
