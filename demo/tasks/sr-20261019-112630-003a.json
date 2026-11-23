@@ -150,6 +150,8 @@
   "done": 0,
   "total": 0,
   "hash": null,
+  "text": null,
+  "text_why": "the plan isn't waiting for approval",
   "coverage": null,
   "spec_hash": null,
   "spec_changed": false,

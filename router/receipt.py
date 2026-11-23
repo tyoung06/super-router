@@ -35,6 +35,11 @@ REFUSAL_CODES = (
     # lift brief 1 (rows 4, 9 and 10): a site `sr commands domains` won't put on the list; a project's CLAUDE.md or
     # AGENTS.md holding a key; a playbook Add, Remove or a task's --playbook refused
     "bad_domain", "instructions_refused", "playbook_refused",
+    # MCP brief 3 (rows 6 to 9): the night tools' and the doors' refusals (night.door_refusal's in section 3.2's order,
+    # then each tool's own), each with nothing changed but a tier-4 finding, which closes the night
+    "other_project", "no_night", "night_closed", "no_door", "wrong_step", "allowance_spent", "attempts_spent",
+    "resumed_once", "stale", "no_change", "bad_path", "bad_text", "tier_4", "bad_tests", "bad_reason", "tier_too_high",
+    "no_checker", "context_refused", "check_failed", "resume_refused",
 )
 
 
@@ -77,7 +82,9 @@ def attach(out, *, always=False, **keys):
     `sr project new`. `always` (brief 30, A2): carried on a failed or refused run too (`sr probe --json`: what a failed
     check found). Nothing without a Receipt."""
     if isinstance(out, Receipt):
-        (out.extra_any if always else out.extra).update(keys)
+        out.extra.update(keys)  # every key attached, whatever the exit (what the code read in process)
+        if always:
+            out.extra_any.update(keys)
 
 
 def deliver(out, document):

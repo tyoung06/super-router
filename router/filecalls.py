@@ -294,11 +294,19 @@ NO_CHANGE_TESTS_LINE = "No file changed, so no tests ran."
 NO_CHANGE_JUDGE_LINE = JUDGE_LINE.replace(" and the test results", "")
 
 
+def test_words(task):
+    """MCP brief 3, row 6: the test command this task's tests run: a night run's step's own (its file record's
+    `test_words`, copied from the run's override at its intake), else the project's. Every reader in this module."""
+    found = (record(task) or {}).get("test_words") if task is not None else None
+    if found:
+        return list(found)
+    return projects.tests_of(log.project_of(task))
+
+
 def _tests_words(task):
     """Brief 33.1 (decision 23a): whether the project has a test command and, when it has, that the router runs it after
     the call and the checker sees the results, so the agent never asks for that run (#156's `### Next` asked for one)."""
-    name = log.project_of(task)
-    words = projects.tests_of(name)
+    words = test_words(task)
     if not words:
         return "The project has no test command, so no tests run."
     if not testrun.available():
@@ -560,7 +568,7 @@ def run_tests(conn, task, secrets=(), *, runner=None, available=None):
     """Decision 5: the project's test command on a throwaway copy of the copy, in the sandbox; the record the call row
     and the task's record keep. Never raises: a run that can't happen is `not_run` with why."""
     name = log.project_of(task)
-    words = projects.tests_of(name)
+    words = test_words(task)
     base = {"exit": None, "summary": None, "output": None, "command": words}
     if not words:
         return {**base, "outcome": "not_run", "why": "the project has no test command"}
@@ -686,7 +694,7 @@ def wrap(conn, task, call_id, kind, role, worker, *, search=False, secrets=(), o
             out(f"no tests run: {PIECE_TESTS_LINE[0].lower()}{PIECE_TESTS_LINE[1:-1]}")
             return _answered(answer)
         if not found.changed:  # brief 29.1 (decision 2): no file changed since the base, so no tests
-            tests = {"exit": None, "summary": None, "output": None, "command": projects.tests_of(log.project_of(task)),
+            tests = {"exit": None, "summary": None, "output": None, "command": test_words(task),
                      "outcome": "not_run", "why": NO_CHANGE}
         elif (copies.same_tree(owner, f"before-{call_id}", f"after-{call_id}")
               and latest_tests(log.get_task(conn, task_id)) is not None):  # this call changed nothing: the task keeps
@@ -785,6 +793,45 @@ def after_fail(conn, task_id, preset=None, out=print):
     remove_copy(conn, task_id)
     out("Files: no file changed; the copy is removed.")
     return "removed"
+
+
+def _changed_since_snapshot(owner, calls):
+    """A blocked task's copy against the snapshot before its newest call that has one (a check or review takes none, so
+    that is the newest build or fix): True when they differ, False when equal, None when the router can't tell (no such
+    snapshot, no history, or a snapshot or compare that raises)."""
+    try:
+        if not copies.history_of(owner).exists():
+            return None
+        before = next((f"before-{c['call_id']}" for c in reversed(calls)
+                       if copies.has_snapshot(owner, f"before-{c['call_id']}")), None)
+        if before is None:
+            return None
+        copies.snapshot(owner, "at-block")
+        return not copies.same_tree(owner, before, "at-block")
+    except Exception:  # noqa: BLE001 (any failure to read the copy or its history: can't tell, so it is kept)
+        return None
+
+
+def after_blocked(conn, task_id, out=print):
+    """MCP brief 3, row 1 (A14): a blocked routed or relay task's copy follows `after_fail`'s rule, never the record
+    alone: a change on the record keeps it for Discard (deliver's words); otherwise the copy is read against the newest
+    snapshotted call's snapshot and kept when it differs or the router can't tell, or when Resume can use it; else it is
+    removed with its history. A piece, a split, a plan, a run and versus keep their own paths (deliver)."""
+    from router import resume  # resume reads filecalls; kept local
+    row = log.get_task(conn, task_id)
+    found = record(row)
+    if (not active(row) or is_piece(row) or (row["mode"] or "route") in ("split", "plan", "auto")
+            or found.get("candidates") or found.get("changed")):
+        return deliver(conn, task_id, out)
+    calls = log.calls_for(conn, task_id)
+    if _changed_since_snapshot(copy_id(row), calls) is not False:
+        out(f"Files: the change can't land (the check was blocked); sr discard {row['n']} drops the copy.")
+    elif resume.decide(row, calls, live=None, preset=None).ok:
+        out(f"Files: the copy is kept for sr resume {row['n']} (sr discard {row['n']} drops it).")
+    else:
+        remove_copy(conn, task_id)
+        out("Files: no file changed; the copy is removed.")
+    return record(log.get_task(conn, task_id))
 
 
 def waiting(task):

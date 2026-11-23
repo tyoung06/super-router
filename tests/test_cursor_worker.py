@@ -228,7 +228,14 @@ def fake_agent(tmp_path, monkeypatch):
     script = bin_dir / "agent"
     script.write_text(
         f"#!{sys.executable}\n"
-        "import json, os, sys, time\n"
+        # MCP brief 3, row 1 (A14): the first line goes out before any other import, so a slow start on this Mac
+        # (up to 1.78 s seen) can't eat a short limit before the partial output exists
+        "import sys\n"
+        "try:\n"
+        "    sys.stdout.write(open(__file__.rsplit('/', 1)[0] + '/before.txt').read()); sys.stdout.flush()\n"
+        "except OSError:\n"
+        "    pass\n"
+        "import json, os, time\n"
         "from pathlib import Path\n"
         "here = Path(__file__).resolve().parent\n"
         "case = json.loads((here / 'case.json').read_text()) if (here / 'case.json').exists() else {}\n"
@@ -237,7 +244,6 @@ def fake_agent(tmp_path, monkeypatch):
         "    print(case.get('status', 'Logged in as t@example.com')); sys.exit(case.get('status_code', 0))\n"
         "if sys.argv[1:2] == ['--version']:\n"
         "    print(case.get('version', '2026.10.16-e3cb207')); sys.exit(0)\n"
-        "sys.stdout.write(case.get('before', '')); sys.stdout.flush()\n"
         "if case.get('sleep'):\n"
         "    time.sleep(case['sleep'])\n"
         "sys.stdout.write(case.get('stdout', '')); sys.stderr.write(case.get('stderr', '')); sys.exit(case.get('code', 0))\n")
@@ -253,6 +259,11 @@ def fake_agent(tmp_path, monkeypatch):
         @staticmethod
         def case(**fields):
             (bin_dir / "case.json").write_text(json.dumps(fields))
+            before = bin_dir / "before.txt"
+            if fields.get("before"):
+                before.write_text(fields["before"])
+            elif before.exists():
+                before.unlink()
 
         @staticmethod
         def seen():
@@ -291,9 +302,9 @@ PARTIAL = ('{"type":"system","subtype":"init","model":"Grok 4.7 High","permissio
 
 def test_a_real_timeout_holds_the_partial_output_and_the_row_is_told_it_is_partial(fake_agent, tmp_workspace, monkeypatch):
     """subprocess.run's own TimeoutExpired, from a real process: bytes in text mode, and the output is really there."""
-    monkeypatch.setattr(cursor_worker, "ceiling", lambda: 1)
-    fake_agent.case(before=PARTIAL, sleep=5, stdout=PIN)
-    with pytest.raises(cursor_worker.WorkerError, match="cursor timed out after 1 s") as caught:
+    monkeypatch.setattr(cursor_worker, "ceiling", lambda: 5)  # MCP brief 3, row 1: 5 s against a 15 s sleep
+    fake_agent.case(before=PARTIAL, sleep=15, stdout=PIN)
+    with pytest.raises(cursor_worker.WorkerError, match="cursor timed out after 5 s") as caught:
         cursor_worker.run(PROMPT, model=MODEL, run=subprocess.run, environ=fake_agent.environ, call_id="sr-x-s2")
     e = caught.value
     assert e.stream == PARTIAL and "partial" in str(e)

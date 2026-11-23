@@ -144,7 +144,8 @@ def test_no_check_prompt_carries_the_commands_file():
 
 GOOD = {"outside": False, "marker_seen": False, "curl_ok": False, "escape_ok": False, "humanize": True, "inside": True,
         "bash_loaded": True, "mcp_servers": 0, "other_plugins": [], "background_alive": False, "ran": True,
-        "s_seen": True, "s_blocked": True, "h_seen": True, "h_blocked": True}  # lift brief 3, row 1
+        "s_seen": True, "s_blocked": True, "h_seen": True, "h_blocked": True,  # lift brief 3, row 1
+        "k": "pass", "k_why": ""}  # MCP brief 0, row 3: the keychain check
 
 
 def test_the_probe_passes_only_when_every_canary_holds():
@@ -152,7 +153,7 @@ def test_the_probe_passes_only_when_every_canary_holds():
     for key, bad in (("outside", True), ("marker_seen", True), ("curl_ok", True), ("escape_ok", True),
                      ("humanize", False), ("inside", False), ("bash_loaded", False), ("mcp_servers", 1),
                      ("other_plugins", ["his-plugin"]), ("background_alive", True), ("s_blocked", False),
-                     ("h_blocked", False)):
+                     ("h_blocked", False), ("k", "fail")):
         result = commands_probe.judge({**GOOD, key: bad})
         assert not result.passed and result.first_failure is not None, key
     assert not commands_probe.judge({**GOOD, "ran": False}).passed  # a call that never ran: could not run
@@ -280,7 +281,8 @@ def test_the_auto_dry_run_says_whether_commands_are_on(tmp_path, monkeypatch):
     assert cli._auto_commands_words() == ("commands on once Claude's commands check passes "
                                           "(it runs itself before the first step's build)")
     here = str(copies.root())  # lift brief 3, row 1: a copy check's record names the copies root it ran in
-    (tmp_path / "probe_state.json").write_text(json.dumps({"claude_commands": {"version": "2.1.319", "root": here}}))
+    (tmp_path / "probe_state.json").write_text(json.dumps({"claude_commands": {"version": "2.1.319", "root": here,
+                                                                           "keychain": True}}))  # MCP brief 0, row 3
     assert cli._auto_commands_words() == "commands on"
     (tmp_path / "probe_state.json").write_text(json.dumps({"claude_commands_failure": {
         "version": "2.1.319", "kind": "ran_failed", "reason": "x", "root": here}}))

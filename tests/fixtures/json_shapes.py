@@ -92,7 +92,8 @@ AUTO_READY = {"ready": BOOL, "why": (STR, NULL)}
 STATUS = {
     "agents": [AGENT], "presets": [PRESET], "split": SPLIT, "plan": PLAN, "skills": [SKILL], "commands": [COMMAND],
     "models": MODELS, "auto": AUTO_READY,
-    "open_tasks": [TASK], "limits": {"idea_max": INT, "ideas_max": INT},  # brief 33.4 (decisions 12 and 15)
+    "open_tasks": [TASK], "limits": {"idea_max": INT, "ideas_max": INT,  # brief 33.4 (decisions 12 and 15)
+                                     "plan_steps_max": INT, "plan_steps_max_problem": (STR, NULL)},  # MCP 3, row 2
     "running": [RUNNING],
     "jev": {"configured": BOOL, "tokens_month": INT, "cap": INT, "over_cap": BOOL, "floor": (NUM, NULL), "tagged_floor": (NUM, NULL),  # brief 23; 29.1 (decision 24)
             "available": BOOL, "why": (STR, NULL)},  # brief 24 (decision 14)

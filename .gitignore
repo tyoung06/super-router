@@ -57,3 +57,8 @@ config/models.local.json
 
 # The connector brief (rules 2.57, Connectors): this Mac's connectors, written by `sr connectors` alone; never published
 config/connectors.local.json
+
+# The Codex app's "import from Claude Code" sync wrote a converted copy of CLAUDE.md here as AGENTS.md (8 Nov, and before);
+# the owner turned the sync off 17 Nov. Never tracked: a stale rules copy Codex would follow (the router's own Codex calls
+# pass project_doc_max_bytes=0 and run in workspace/, so they never read it)
+/AGENTS.md

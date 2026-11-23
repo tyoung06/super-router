@@ -119,3 +119,13 @@ def test_the_readme_says_how_a_project_with_git_changes_and_who_writes_there():
 def test_the_guide_says_any_kind_of_file_goes_into_a_project():
     text = _guide("Projects")
     assert "Any kind of file goes in" in text and "a name starting with a dot" in text
+
+
+def test_commands_says_what_the_keychain_check_does_and_never_touches():
+    """MCP brief 0, row 3: the three sandbox checks also prove a command can't read the keychain."""
+    words = _section("Commands")
+    assert "**The keychain check.**" in words
+    for part in ("one throwaway item", "`sr-keychain-canary-", "unlocks nothing", "removes it",
+                 "passes only when that read is refused", "never reads, lists or changes any other item",
+                 "tried again after an hour"):
+        assert part in words, part

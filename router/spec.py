@@ -33,6 +33,9 @@ BUILD_CLAUSE = "SPEC.md is the person's spec for the project: never change it." 
 PUT_BACK_LINE = "SPEC.md was changed by the build; the router put it back (it is yours)."  # decision 3, the card's line
 TEXT_ONLY = "text only, as asked"    # decision 5: `--no-files`'s why on the files record
 GROK_LEFT_OUT = "Grok: SPEC.md left out (over its limit)"  # the card's line (router/cardline.py)
+# MCP brief 3, row 1 (A14): said after a save of a spec with neither list; never a refusal
+NO_LABELS_LINE = ("This SPEC.md has no `## Examples` or `## Done when` list, so no item is labelled and no step can cover "
+                  "one.")
 EXAMPLES_TITLE, DONE_TITLE = "examples", "done when"
 LABELS = {EXAMPLES_TITLE: "E", DONE_TITLE: "D"}
 
@@ -127,9 +130,68 @@ def parse(text):
     if items is not None and current not in found:
         found[current] = items
     def labeled(key):
-        return [{"label": f"{LABELS[key]}{i}", "text": " ".join(t.split())} for i, t in enumerate(found.get(key) or [], 1)
-                if t.strip()]
+        # MCP brief 3, row 1 (A14): an item's own inner spaces are kept (a continued line joins with one space)
+        return [{"label": f"{LABELS[key]}{i}", "text": t.replace("\r", " ").replace("\n", " ").strip()}
+                for i, t in enumerate(found.get(key) or [], 1) if t.strip()]
     return Parsed(text, labeled(EXAMPLES_TITLE), labeled(DONE_TITLE))
+
+
+SLICE_LINE = "- ({label} left out: this step doesn't cover it)"  # MCP brief 3, row 3 (A13): one line an example
+
+
+def _example_spans(text):
+    """The `## Examples` items of a normalised text as parse reads them: [(number, first line, line after the last)],
+    numbered by order (an empty item keeps its number and has no label, as in parse)."""
+    spans, done, current, fence, open_at = [], set(), None, None, None
+    lines = text.split("\n")
+    for i, raw in enumerate(lines):
+        m = _FENCE.match(raw)
+        if m:
+            fence = None if fence == m.group(1) else (fence or m.group(1))
+            open_at = None
+            continue
+        if fence is not None:
+            continue
+        title = _title(raw)
+        if title is not None:
+            if current is not None:
+                done.add(current)
+            current = title if title in LABELS and title not in done else None
+            open_at = None
+            continue
+        if current is None:
+            continue
+        if not raw.strip():
+            open_at = None
+            continue
+        item = _ITEM.match(raw)
+        if item:
+            if current == EXAMPLES_TITLE:
+                spans.append([len(spans) + 1, i, i + 1, bool(item.group(1).strip())])
+                open_at = len(spans) - 1
+            else:
+                open_at = None
+        elif open_at is not None and current == EXAMPLES_TITLE:
+            spans[open_at][2] = i + 1
+    return [(n, a, b) for n, a, b, has_text in spans if has_text]
+
+
+def slice_for(text, covers):
+    """MCP brief 3, row 3 (A13): the spec a plan step's builder gets: each `## Examples` item whose label `covers`
+    leaves out replaced by one line, `- (E3 left out: this step doesn't cover it)`, so the labels never move; the free
+    text and `## Done when` whole. (text, the labels left out); the text byte for byte when nothing is left out."""
+    keep = set(covers or ())
+    normal = _normal(text)
+    spans = [(n, a, b) for n, a, b in _example_spans(normal) if f"{LABELS[EXAMPLES_TITLE]}{n}" not in keep]
+    if not spans:
+        return text, []
+    lines, out, at = normal.split("\n"), [], 0
+    for n, a, b in spans:
+        out += lines[at:a]
+        out.append(SLICE_LINE.format(label=f"{LABELS[EXAMPLES_TITLE]}{n}"))
+        at = b
+    out += lines[at:]
+    return "\n".join(out), [f"{LABELS[EXAMPLES_TITLE]}{n}" for n, _a, _b in spans]
 
 
 def problem(text, secrets=(), limit=None):

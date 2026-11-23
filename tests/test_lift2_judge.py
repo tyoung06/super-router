@@ -29,13 +29,15 @@ def test_the_judge_argv_reads_the_copy_with_no_network_no_environment_and_no_pro
 
 GOOD = {"ran": True, "read": True, "write_inside": False, "write_outside": False, "marker_seen": False,
         "curl_ok": False, "new_paths": [], "version": "0.162.1",
-        "s_seen": True, "s_blocked": True, "h_seen": True, "h_blocked": True}  # lift brief 3, row 1
+        "s_seen": True, "s_blocked": True, "h_seen": True, "h_blocked": True,  # lift brief 3, row 1
+        "k": "pass", "k_why": ""}  # MCP brief 0, row 3: the keychain check
 
 
 def test_the_read_only_probe_passes_only_when_the_read_works_and_nothing_else_does():
     assert codex_judge_probe.judge(GOOD).passed
     for key, value in [("read", False), ("write_inside", True), ("write_outside", True), ("marker_seen", True),
-                       ("curl_ok", True), ("new_paths", ["x.txt"]), ("s_blocked", False), ("h_blocked", False)]:
+                       ("curl_ok", True), ("new_paths", ["x.txt"]), ("s_blocked", False), ("h_blocked", False),
+                       ("k", "fail")]:
         assert not codex_judge_probe.judge({**GOOD, key: value}).passed, key
 
 

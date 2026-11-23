@@ -72,8 +72,8 @@ def _steps(n):
 
 
 @pytest.mark.parametrize("text, words", [
-    (_steps(0), "Steps: need 1 to 12 numbered steps, found 0"),
-    (_steps(13), "Steps: need 1 to 12 numbered steps, found 13"),
+    (_steps(0), "Steps: need 1 to 24 numbered steps, found 0"),  # MCP brief 3, row 2: the setting's default
+    (_steps(25), "Steps: need 1 to 24 numbered steps, found 25"),
     (GOOD.replace("team: redteam", "team: vote"), "Steps: step 2's team 'vote' is not on the TEAMS list"),
     (GOOD.replace("   team: redteam\n", ""), "Steps: step 2 has no `team:` line"),
     (GOOD.replace("   why: the core rule, worth an attack before it lands\n", ""), "Steps: step 2 has no `why:` line"),

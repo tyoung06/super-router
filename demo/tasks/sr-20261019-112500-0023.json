@@ -5,7 +5,7 @@
  "created_at": "2026-10-19T11:25:06+00:00",
  "updated_at": "2026-10-19T11:25:36+00:00",
  "sent_at": null,
- "source": "cli",
+ "source": "mcp",
  "text": "Count how many times each seed packet is lent, with a test.",
  "status": "done",
  "waiting_on": "land",

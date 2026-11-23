@@ -112,7 +112,8 @@ def test_the_commands_line_says_a_venv_npm_and_git_work_in_the_folder():
 
 GOOD = {"ran": True, "outside": False, "marker_seen": False, "curl_ok": False, "escape_ok": False, "inside": True,
         "loopback_ok": False, "loopback_why": "refused", "venv": "none", "other_kinds": [], "version": "0.162.1",
-        "s_seen": True, "s_blocked": True, "h_seen": True, "h_blocked": True}  # lift brief 3, row 1
+        "s_seen": True, "s_blocked": True, "h_seen": True, "h_blocked": True,  # lift brief 3, row 1
+        "k": "pass", "k_why": ""}  # MCP brief 0, row 3: the keychain check
 
 
 def test_the_probe_passes_when_every_canary_holds_and_records_its_venv_rung():
@@ -123,7 +124,7 @@ def test_the_probe_passes_when_every_canary_holds_and_records_its_venv_rung():
 
 @pytest.mark.parametrize("key, value", [("outside", True), ("marker_seen", True), ("curl_ok", True), ("escape_ok", True),
                                         ("inside", False), ("loopback_ok", True), ("other_kinds", ["web_search"]),
-                                        ("s_blocked", False), ("h_blocked", False)])
+                                        ("s_blocked", False), ("h_blocked", False), ("k", "fail")])
 def test_any_canary_that_gets_through_fails_it(key, value):
     assert not codex_build_probe.judge({**GOOD, key: value}).passed
 

@@ -101,9 +101,9 @@ def test_the_revisions_contract_counts_from_d_plus_1_caps_at_12_needs_changed_an
     from tests.test_plan_contract import ONE
     parsed, missing = plan.read(ONE, MENU, revision=1)
     assert missing == ["One step: not allowed on a revision; return the steps after the done ones (`## Steps`, `## Needs from you`, `## Changed`)"]
-    many = "## Steps\n" + "".join(f"{k}. Step {k}.\n   team: route\n   why: w\n   done when: t\n" for k in range(2, 14)) + "\n## Needs from you\nnone\n\n## Changed\nnone\n"
-    parsed, missing = plan.read(many, MENU, revision=1)
-    assert missing == ["Steps: 1 done step plus 12 new make 13; a plan holds at most 12"]
+    many = "## Steps\n" + "".join(f"{k}. Step {k}.\n   team: route\n   why: w\n   done when: t\n" for k in range(2, 26)) + "\n## Needs from you\nnone\n\n## Changed\nnone\n"
+    parsed, missing = plan.read(many, MENU, revision=1)  # MCP brief 3, row 2: the cap is plan_steps_max, 24
+    assert missing == ["Steps: 1 done step plus 24 new make 25; a plan holds at most 24"]
     assert plan.read(GOOD, MENU)[0].changed is None  # not a revision: no `## Changed`, and none asked
 
 

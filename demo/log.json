@@ -696,8 +696,244 @@
     "next": null,
     "words": "Auto finished: land the run?",
     "tests": "Tests: `python3 -m unittest` · 3 runs across 2 steps, all passing at the end (step 2 fixed once)",
+    "step_tests": [
+     {
+      "step": 1,
+      "outcome": "passed",
+      "summary": "OK"
+     },
+     {
+      "step": 2,
+      "outcome": "passed",
+      "summary": "OK"
+     }
+    ],
     "spec_hash": null,
-    "ways": null
+    "night": {
+     "allowance": 2,
+     "attempts": 2,
+     "tiers": 3,
+     "used": 2,
+     "suggested": {
+      "budget": 12,
+      "allowance": 2,
+      "attempts": 2,
+      "tiers": 3
+     },
+     "usage_before": "38% of the week",
+     "usage_after": null,
+     "closed": null,
+     "resumed": [],
+     "warnings": [],
+     "overrides": {
+      "steps": {
+       "2": {
+        "done_when": "test_note passes for a note with no date"
+       }
+      },
+      "tests": null
+     },
+     "fixes": [
+      {
+       "step": 1,
+       "attempt": 1,
+       "state": "passed",
+       "tier": 2,
+       "why": [
+        "test_mulch.py changed with whitespace only"
+       ],
+       "files": [
+        {
+         "path": "test_mulch.py",
+         "kind": "test",
+         "plus": 1,
+         "minus": 1
+        }
+       ],
+       "overrides": {
+        "before": {
+         "steps": {},
+         "tests": null
+        },
+        "after": {
+         "steps": {},
+         "tests": null
+        }
+       },
+       "reason": "A tab where the file uses spaces.",
+       "task": null,
+       "verdict": "PASS",
+       "calls": 1,
+       "snapshot": "fix-1-1-before"
+      },
+      {
+       "step": 2,
+       "attempt": 1,
+       "state": "passed",
+       "tier": 3,
+       "why": [
+        "step 2's done-when changed"
+       ],
+       "files": [],
+       "overrides": {
+        "before": {
+         "steps": {},
+         "tests": null
+        },
+        "after": {
+         "steps": {
+          "2": {
+           "done_when": "test_note passes for a note with no date"
+          }
+         },
+         "tests": null
+        }
+       },
+       "reason": "The done-when asked for a date the spec never gives.",
+       "task": null,
+       "verdict": "PASS",
+       "calls": 1,
+       "snapshot": "fix-2-1-before"
+      }
+     ]
+    },
+    "recap": {
+     "steps": [
+      {
+       "k": 1,
+       "team": "route",
+       "state": "done",
+       "attempts": 1,
+       "fix_attempts": 1,
+       "task": 72,
+       "musts": [],
+       "tests": "OK",
+       "files": 2,
+       "plus": 17,
+       "minus": 0
+      },
+      {
+       "k": 2,
+       "team": "route",
+       "state": "done",
+       "attempts": 1,
+       "fix_attempts": 1,
+       "task": 73,
+       "musts": [
+        {
+         "task": 73,
+         "n": 1,
+         "text": "test_beans_and_peas doesn't cover peas.",
+         "state": "fixed"
+        }
+       ],
+       "tests": "OK",
+       "files": 3,
+       "plus": 22,
+       "minus": 0
+      }
+     ],
+     "fixes": [
+      {
+       "step": 2,
+       "attempt": 1,
+       "tier": 3,
+       "why": [
+        "step 2's done-when changed"
+       ],
+       "state": "passed",
+       "reason": "The done-when asked for a date the spec never gives.",
+       "verdict": "PASS",
+       "calls": 1,
+       "task": null,
+       "files": [],
+       "words": [
+        {
+         "step": 2,
+         "field": "done_when",
+         "before": null,
+         "after": "test_note passes for a note with no date"
+        }
+       ],
+       "tests": null,
+       "diff": [],
+       "diff_more": 0,
+       "before_step": null
+      },
+      {
+       "step": 1,
+       "attempt": 1,
+       "tier": 2,
+       "why": [
+        "test_mulch.py changed with whitespace only"
+       ],
+       "state": "passed",
+       "reason": "A tab where the file uses spaces.",
+       "verdict": "PASS",
+       "calls": 1,
+       "task": null,
+       "files": [
+        {
+         "path": "test_mulch.py",
+         "kind": "test",
+         "plus": 1,
+         "minus": 1
+        }
+       ],
+       "words": [],
+       "tests": null,
+       "diff": [],
+       "diff_more": 0
+      }
+     ],
+     "yardstick": [
+      {
+       "step": 1,
+       "attempt": 1,
+       "tier": 2,
+       "why": [
+        "test_mulch.py changed with whitespace only"
+       ],
+       "state": "passed",
+       "reason": "A tab where the file uses spaces.",
+       "verdict": "PASS",
+       "calls": 1,
+       "task": null,
+       "files": [
+        {
+         "path": "test_mulch.py",
+         "kind": "test",
+         "plus": 1,
+         "minus": 1
+        }
+       ],
+       "words": [],
+       "tests": null,
+       "diff": [],
+       "diff_more": 0
+      }
+     ],
+     "tier3": 1,
+     "calls": {
+      "used": 6,
+      "budget": 12,
+      "fix_checks": 2,
+      "allowance": 2
+     },
+     "left_open": {
+      "musts_on_landing_steps": "never: a step lands only when its check passed or fixed",
+      "tests_not_kept": null,
+      "warnings": []
+     },
+     "usage": {
+      "before": "38% of the week",
+      "after": null
+     },
+     "night": true,
+     "closed": null
+    },
+    "ways": null,
+    "so_far": null
    },
    "connectors": null,
    "instructions": null,
@@ -938,6 +1174,8 @@
     "done": 0,
     "total": 2,
     "hash": "bd01fe7c3e65a4e4735c9cd428cb605bb38f30cfbf8eeee3d226c81d127999db",
+    "text": null,
+    "text_why": "the plan isn't waiting for approval",
     "coverage": null,
     "spec_hash": null,
     "spec_changed": false,
@@ -1504,8 +1742,12 @@
     "next": 3,
     "words": "Auto stopped: the budget is reached: 14 of 14 calls used",
     "tests": "No tests ran: no test command",
+    "step_tests": [],
     "spec_hash": null,
-    "ways": null
+    "night": null,
+    "recap": null,
+    "ways": null,
+    "so_far": null
    },
    "connectors": null,
    "instructions": null,
@@ -1949,6 +2191,8 @@
     "done": 1,
     "total": 3,
     "hash": "2624a0b86ff73695bc95201d92439ed76dc984270e19e47303d9edba5dc0c35f",
+    "text": null,
+    "text_why": "the plan isn't waiting for approval",
     "coverage": null,
     "spec_hash": null,
     "spec_changed": false,
@@ -2646,8 +2890,12 @@
     "next": 4,
     "words": "Auto · step 3 of 4 · 4 of 29 calls",
     "tests": "No tests ran: no test command",
+    "step_tests": [],
     "spec_hash": null,
-    "ways": null
+    "night": null,
+    "recap": null,
+    "ways": null,
+    "so_far": null
    },
    "connectors": null,
    "instructions": null,
@@ -2932,6 +3180,8 @@
     "done": 0,
     "total": 4,
     "hash": "9ec59201ac16cad1d760330b0c460eec67a66898f772f3914b8f841a22499150",
+    "text": null,
+    "text_why": "the plan isn't waiting for approval",
     "coverage": null,
     "spec_hash": null,
     "spec_changed": false,
@@ -3206,6 +3456,8 @@
     "done": 1,
     "total": 4,
     "hash": "e98a488a6efba28d67e7f2a9b694bd58ff80f179d2c558843146894181b83583",
+    "text": null,
+    "text_why": "docs/PLAN.md in the plan's copy can't be read",
     "coverage": null,
     "spec_hash": null,
     "spec_changed": false,
@@ -3666,6 +3918,8 @@
     "done": 1,
     "total": 3,
     "hash": "62241dc900565662db38a4f67ef06738a8ee8976a5d82e557a14397a6919c523",
+    "text": null,
+    "text_why": "the plan isn't waiting for approval",
     "coverage": null,
     "spec_hash": null,
     "spec_changed": false,
@@ -4307,6 +4561,8 @@
     "done": 2,
     "total": 2,
     "hash": "ca9f551c7b73d6733f237d8cc067fe73fc4e602c473fd71e97a675b6efe64f5e",
+    "text": null,
+    "text_why": "the plan isn't waiting for approval",
     "coverage": null,
     "spec_hash": null,
     "spec_changed": false,
@@ -4472,6 +4728,8 @@
     "done": 0,
     "total": 0,
     "hash": null,
+    "text": null,
+    "text_why": "the plan isn't waiting for approval",
     "coverage": null,
     "spec_hash": null,
     "spec_changed": false,
@@ -4737,6 +4995,8 @@
     "done": 0,
     "total": 3,
     "hash": "a12ce8dbb48184b93d43b8253e39ec64523f516b09489a0abd00c312e9067b77",
+    "text": null,
+    "text_why": "docs/PLAN.md in the plan's copy can't be read",
     "coverage": null,
     "spec_hash": null,
     "spec_changed": false,
@@ -5392,6 +5652,8 @@
     "done": 2,
     "total": 4,
     "hash": "93a8e0e23b6f55c0f37185f28fed7f053fdfbd40c1ac2b9ede887b896249b7d2",
+    "text": null,
+    "text_why": "the plan isn't waiting for approval",
     "coverage": {
      "covered": [
       "E1",
@@ -7376,7 +7638,7 @@
    "created_at": "2026-10-19T11:25:06+00:00",
    "updated_at": "2026-10-19T11:25:36+00:00",
    "sent_at": null,
-   "source": "cli",
+   "source": "mcp",
    "text": "Count how many times each seed packet is lent, with a test.",
    "status": "done",
    "waiting_on": "land",

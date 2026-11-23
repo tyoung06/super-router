@@ -409,7 +409,7 @@ def build(conn, *, roster, loaded, env, parser, online, versions, state_path, me
         "skills": skills_view(roster, table) if roster is not None else [],
         "commands": commands_view(parser),
         # brief 33.4 (decisions 12 and 15): the caps the page enforces or states; the router never refuses an over-cap idea
-        "limits": {"idea_max": settings.next_steps_setting("idea_max")[0], "ideas_max": settings.next_steps_setting("ideas_max")[0]},
+        "limits": limits(),
         "open_tasks": open_tasks(conn, live if roster is not None else None, loaded),
         "running": _running(conn),  # brief 22 (decision 4): every run on a task; a JSON read never writes
         "jev": {"configured": bool((env.get("JEV_API_KEY") or "").strip()), "tokens_month": tokens,
@@ -456,6 +456,14 @@ def build(conn, *, roster, loaded, env, parser, online, versions, state_path, me
     return found
 
 
+def limits():
+    """Brief 33.4 (decisions 12 and 15): the caps the page enforces or states; the router never refuses an over-cap idea.
+    MCP brief 3, row 2 (A9): a plan's step limit, and what is wrong with its setting (None when nothing is)."""
+    from router import plan
+    return {"idea_max": settings.next_steps_setting("idea_max")[0], "ideas_max": settings.next_steps_setting("ideas_max")[0],
+            "plan_steps_max": plan.max_steps(), "plan_steps_max_problem": plan.max_steps_problem()}
+
+
 def lines(doc):
     """`sr status` without --json: the same document, a few lines a person reads."""
     out = ["Agents:"]
@@ -477,6 +485,9 @@ def lines(doc):
     out.append(f"Memory: {m['setting']}, {'online' if m['online'] else 'offline'}"
                + (f", {m['documents']} documents" if m["documents"] is not None else "")
                + (f" ({m['problem']})" if m.get("problem") else ""))
+    limit = doc.get("limits") or {}
+    if limit.get("plan_steps_max_problem"):  # MCP brief 3, row 2: a bad step limit reads as the default, said here
+        out.append(f"Plan steps: at most {limit['plan_steps_max']} ({limit['plan_steps_max_problem']})")
     out.append(f"Rules {doc['version'] or '?'}, log version {doc['log_version']}")
     return out
 

@@ -259,6 +259,8 @@
   "done": 1,
   "total": 4,
   "hash": "e98a488a6efba28d67e7f2a9b694bd58ff80f179d2c558843146894181b83583",
+  "text": null,
+  "text_why": "docs/PLAN.md in the plan's copy can't be read",
   "coverage": null,
   "spec_hash": null,
   "spec_changed": false,

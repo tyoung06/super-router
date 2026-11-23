@@ -83,12 +83,12 @@ def test_the_first_of_a_repeated_heading_wins_and_crlf_reads_as_lf():
 # ---------- decision 2.3: the three checks ----------
 
 def test_the_cap_a_env_value_and_a_key_shape_are_named_by_line_never_by_text():
-    assert spec.problem("x" * 6001) == ("SPEC.md is 6,001 characters; at most 6,000", None)
+    assert spec.problem("x" * 20001) == ("SPEC.md is 20,001 characters; at most 20,000", None)  # MCP 3, row 3
     assert spec.problem("ok\nholds secret-value-here\n", secrets=("secret-value-here",)) == ("SPEC.md line 2 holds a value from .env", 2)
     found = spec.problem(f"## Examples\n- a\n{_key()}\n")
     assert found[0] == "SPEC.md line 3 looks like it holds a key" and found[1] == 3
     assert spec.problem(SPEC) is None
-    assert spec.max_chars() == 6000
+    assert spec.max_chars() == 20000  # MCP brief 3, row 3 (A13)
 
 
 def test_the_folders_file_is_exactly_spec_md_never_a_case_twin_nor_a_link(tmp_path):
@@ -177,7 +177,7 @@ def test_an_edit_mid_task_never_changes_a_running_task(project, conn, runner):
 
 
 @pytest.mark.parametrize("text, words", [
-    ("x" * 6001, "SPEC.md is 6,001 characters"),
+    ("x" * 20001, "SPEC.md is 20,001 characters"),
     ("# Converter\n\nsecret-value-here\n", "SPEC.md line 3 holds a value from .env"),
     ("# Converter\n\n## Examples\n- a\n", "SPEC.md line 5 looks like it holds a key"),
 ])
@@ -201,13 +201,13 @@ def test_a_spec_that_fails_a_check_refuses_the_task_before_jev_with_nothing_writ
 
 def test_a_plan_and_a_relay_refuse_a_bad_spec_the_same_way(project, conn, runner):
     from tests.test_plan_chain import World
-    (project / "SPEC.md").write_text("x" * 6001)
+    (project / "SPEC.md").write_text("x" * 20001)
     w = World()
     code, row = w.plan(conn)
-    assert code == 2 and "SPEC.md is 6,001 characters" in w.said and row is None or code == 2
+    assert code == 2 and "SPEC.md is 20,001 characters" in w.said and row is None or code == 2
     from tests.test_filemode_flow import relay
     found = relay(conn, "research-build", worker=CopyWorker(BUILD))
-    assert found[0] == 2 and "SPEC.md is 6,001 characters" in found[1]
+    assert found[0] == 2 and "SPEC.md is 20,001 characters" in found[1]
 
 
 def test_the_step_block_comes_before_the_spec_block_and_the_spec_before_the_handoff(project, conn, runner):
@@ -353,7 +353,7 @@ def test_spec_prints_the_file_its_hash_and_the_labels_as_read_or_none(project, c
     code, said = _spec_cmd(conn, "garden")
     assert code == 0 and f"hash {spec.digest(SPEC)}" in said and "E1 c_to_f(100) == 212" in said and "D2 README.md" in said
     doc = projspec.view("garden")
-    assert doc["exists"] and doc["hash"] == spec.digest(SPEC) and doc["chars"] == len(SPEC) and doc["max"] == 6000
+    assert doc["exists"] and doc["hash"] == spec.digest(SPEC) and doc["chars"] == len(SPEC) and doc["max"] == 20000
     assert [e["label"] for e in doc["examples"]] == ["E1", "E2", "E3"] and doc["done_when"][1]["label"] == "D2"
     assert doc["commits"] and doc["tracked"] and doc["commit_words"].startswith("Save makes one commit")
     none = projspec.view("garden") if False else None
@@ -376,7 +376,7 @@ def test_save_makes_one_commit_added_then_edited_and_expect_guards_it(project, c
 
 
 @pytest.mark.parametrize("text, words", [
-    ("x" * 6001, "6,001 characters"),
+    ("x" * 20001, "20,001 characters"),
     ("ok\nsecret-value-here\n", "line 2 holds a value from .env"),
     ("ok\n", "looks like it holds a key"),
     ("   \n", "the text is empty"),

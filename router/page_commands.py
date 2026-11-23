@@ -3,7 +3,8 @@ argument list that follows `sr`, and its display, here in Python; the page never
 it for the live command line (`POST /api/command`: the argv and its display, nothing run) and for the run
 (`POST /api/run`), so what the page shows is what runs.
 
-Every argv carries `--json`, and `--source ui` where the command takes it (route, relay and, since brief 29, split). Typed text goes after `--`, as one argument, byte for byte, so `--skill coding` or `-h` typed in the box is text,
+Every argv carries `--json`, and `--source ui` where the command takes it (route, relay and, since brief 29, split; `--source
+mcp` when the router's own MCP server asks, MCP brief 1). Typed text goes after `--`, as one argument, byte for byte, so `--skill coding` or `-h` typed in the box is text,
 never a flag. Any other value that starts with `-` or holds a control character is refused before anything runs. The
 team, slots, agents and skills are checked against the current `sr status --json`; refs are task ids, never `#n`. A
 file must sit at the drop folder's top level: the page attaches only what it dropped there (decision 8). The display
@@ -12,12 +13,14 @@ shows `sr` in place of the interpreter, quotes with `shlex.join` so a pasted cop
 import re
 import shlex
 import unicodedata
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from pathlib import Path
 
 from router import drop, projects
 
 TASK_ID = re.compile(r"sr-\d{8}-\d{6}-[0-9a-f]{4}")
 ADDED = ("--json", "--source", "ui")            # the flags the page adds; dimmed on the command line, left out of Copy
+SOURCES = ("ui", "mcp")  # MCP brief 1, row 1: who asks for the command: the page, or the router's own MCP server
 ACTIONS = ("send", "floor", "pick", "resume", "fallback", "cancel", "check", "split_go", "split_skip",
            "split_edit",  # brief 29 (decision 8): `sr split --edit`, a piece's text or team before the approval
            "project_new",  # brief 26 (decision 9): `sr project new`
@@ -47,7 +50,13 @@ ACTIONS = ("send", "floor", "pick", "resume", "fallback", "cancel", "check", "sp
            "connectors_add", "connectors_tools", "connectors_remove", "connectors_write",
            # lift brief 1, row 11: Settings → Commands (a site added or removed) and Settings → Playbooks
            "commands_add", "commands_remove",
-           "playbooks_add", "playbooks_remove", "playbooks_command", "playbooks_project")
+           "playbooks_add", "playbooks_remove", "playbooks_command", "playbooks_project",
+           # MCP brief 3, row 11: the night's tools, from the router's own MCP server only (source mcp)
+           "night_fix_write", "night_fix_step", "night_fix_tests", "night_fix_check", "night_resume_step")
+NIGHT_ACTIONS = ("night_fix_write", "night_fix_step", "night_fix_tests", "night_fix_check", "night_resume_step")
+NIGHT_NUMBERS = ("budget", "allowance", "attempts", "tiers")  # sr auto --on's night flags, all or none
+SHA256 = re.compile(r"[0-9a-f]{64}")
+NIGHT_TEXT_MOST = 200000
 HOST = re.compile(r"[a-z0-9][a-z0-9.-]{0,252}")  # a plain site name; the router checks every other rule (bad_domain)
 PLAYBOOK_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,79}")
 PLAYBOOK_COMMAND = re.compile(r"/[a-z0-9][a-z0-9-]{0,39}")
@@ -130,7 +139,7 @@ def _text(value):
 def project_name(value):
     """Brief 26 (decisions 9 and 10): a project name the router's name rule takes, that is also a plain flag value."""
     if not isinstance(value, str) or not projects.NAME.fullmatch(value):
-        raise Refused("the project name is lower case letters, digits and - only")
+        raise Refused("the project name is lower case letters, digits and - only, starting with a letter or digit")
     return _value(value, "the project name")
 
 
@@ -151,6 +160,8 @@ def _project_new(request):
 def _project_files(request, status):
     """`sr project files --json <name> --file <path> …` (brief 28, decision 14): each file one the page dropped at the
     drop folder's top level, none twice."""
+    if request.get("staging") is not None:  # MCP brief 2: only the MCP server names a staging root
+        raise Refused("the page takes dropped files only")
     args = ["project", "files", "--json", project_name(request.get("name"))]
     files = request.get("files")
     if not isinstance(files, list) or not files:
@@ -183,6 +194,85 @@ def _project_tests(request):
     if _control(words):
         raise Refused("the test command holds a control character")
     return Command(("project", "tests", "--json", name, "--", words), frozenset({2}))
+
+
+def _night_words(value, most, what):
+    """One line of words a night command carries after `--` (the router checks them again)."""
+    if not isinstance(value, str) or not value.strip():
+        raise Refused(f"{what} is empty")
+    if len(value) > most:
+        raise Refused(f"{what} is {len(value):,} characters; at most {most:,}")
+    if "\n" in value or "\r" in value or _control(value):
+        raise Refused(f"{what} is one line, with no control character")
+    return value
+
+
+def _step(value):
+    if not isinstance(value, int) or isinstance(value, bool) or value < 1:
+        raise Refused("a step is its number, from 1")
+    return str(value)
+
+
+def _night_on(request):
+    """MCP brief 3, row 11: `sr auto --json --source mcp <p> --on --budget <n> --allowance <n> --attempts <n> --tiers
+    <n> [--usage -- <words>]`."""
+    name = project_name(request.get("name"))
+    night = request.get("night")
+    if not isinstance(night, dict) or set(night) != set(NIGHT_NUMBERS):
+        raise Refused("a night carries its budget, allowance, attempts and tiers, all four")
+    args = ["auto", "--json", "--source", "ui", name, "--on"]
+    for key in NIGHT_NUMBERS:
+        value = night[key]
+        if not isinstance(value, int) or isinstance(value, bool) or value < (0 if key == "allowance" else 1):
+            raise Refused(f"the night's {key} is a whole number")
+        args += [f"--{key}", str(value)]
+    hidden = ()
+    if request.get("usage") is not None:
+        args += ["--usage", "--", _night_words(request["usage"], 80, "the /usage reading")]
+        hidden = (len(args) - 1, "the /usage reading")
+    return Command(tuple(args), frozenset({1, 2, 3}), hidden=hidden)
+
+
+def _night_tool(request):
+    """MCP brief 3, row 11: the Commander's tools in the router, each `sr auto --json --source mcp <p> …` (section 5's
+    forms); the router's guards (night.door_refusal) decide whether any of them may act."""
+    name = project_name(request.get("name"))
+    action = request["action"]
+    head = ["auto", "--json", "--source", "ui", name]
+    if action == "night_fix_write":
+        path, expect, delete, text = (request.get("path"), request.get("expect"), request.get("delete"),
+                                      request.get("text"))
+        if (not isinstance(path, str) or not path or path.startswith(("/", "-", "~")) or "\x00" in path
+                or "\n" in path or ".." in path.split("/") or len(path) > 1024):
+            raise Refused("a fix's path is relative to the run's copy")
+        if expect != "none" and not (isinstance(expect, str) and SHA256.fullmatch(expect)):
+            raise Refused("expect is the file's SHA-256 (64 hex), or none")
+        if delete not in (True, False):
+            raise Refused("delete is true or false")
+        args = head + ["--fix-write", "--step", _step(request.get("step")), "--path", path, "--expect", expect]
+        if delete:
+            if text is not None:
+                raise Refused("a delete takes no text")
+            return Command(tuple(args + ["--delete"]), frozenset({1, 2, 3}))
+        if not isinstance(text, str) or len(text) > NIGHT_TEXT_MOST or "\x00" in text:
+            raise Refused(f"a fix's text is the whole file, at most {NIGHT_TEXT_MOST:,} characters, with no NUL")
+        args += ["--", text]
+        return Command(tuple(args), frozenset({1, 2, 3}), hidden=(len(args) - 1, "the file's text"))
+    if action == "night_fix_step":
+        field_ = request.get("field")
+        if field_ not in ("text", "done_when"):
+            raise Refused("a step's field is text or done_when")
+        args = head + ["--fix-step", "--step", _step(request.get("step")), "--field", field_, "--",
+                       _night_words(request.get("words"), 400, "a step's words")]
+        return Command(tuple(args), frozenset({1, 2, 3}))
+    if action == "night_fix_tests":
+        args = head + ["--fix-tests", "--", _night_words(request.get("words"), TESTS_LIMIT, "the test command")]
+        return Command(tuple(args), frozenset({1, 2, 3}))
+    if action == "night_fix_check":
+        args = head + ["--fix-check", "--step", _step(request.get("step")), "--",
+                       _night_words(request.get("reason"), 200, "the reason")]
+        return Command(tuple(args), frozenset({1, 2, 3}), hidden=(len(args) - 1, "the reason"))
+    return Command(tuple(head + ["--resume-step", _step(request.get("step"))]), frozenset({1, 2, 3}))
 
 
 def _expect(value):
@@ -401,6 +491,17 @@ def _plan_answer(request):
             if flag == "--pick" and not (isinstance(value, str) and re.fullmatch(r"[A-D]", value)):
                 raise Refused("a picked answer is a letter, A to D")
             args += [flag, f"{k}={_text(value)}"]
+    by = request.get("by")  # MCP brief 2, row 1: who each answer quotes; the page never sends it
+    if by is not None:
+        answered = {str(k) for k in (*picks, *others)}
+        if not isinstance(by, dict) or not by:
+            raise Refused("by is {question number: owner or main_agent}")
+        for k, word in by.items():
+            if str(k) not in answered:
+                raise Refused("by names a question that has no answer here")
+            if word not in ("owner", "main_agent"):
+                raise Refused("by is owner or main_agent")
+            args += ["--by", f"{k}={word}"]
     return Command(tuple(args), frozenset(marks))
 
 
@@ -663,8 +764,53 @@ def _word(value, what):
     return value
 
 
-def build(request, status):
-    """The Command for `request` (a dict from the page), checked against `status` (`sr status --json`)."""
+def build(request, status, source="ui"):
+    """The Command for `request` (a dict from the page), checked against `status` (`sr status --json`). `source` is who
+    asks (MCP brief 1, row 1): `ui`, the page, or `mcp`, the router's own MCP server. With the default every argv is
+    byte for byte what it always was; with `mcp` the builder's own `--source ui` reads `--source mcp`, and nothing else
+    changes."""
+    if not isinstance(source, str) or source not in SOURCES:
+        raise Refused("the source is ui or mcp")
+    night_from_chat = source == "mcp"  # MCP brief 3, row 11: the builder's own source argument, as the staging root's
+    if isinstance(request, dict) and not night_from_chat and (
+            request.get("action") in NIGHT_ACTIONS or (request.get("action") == "auto_on" and request.get("night"))
+            or (request.get("action") == "land" and request.get("usage") is not None)):
+        raise Refused("a night's tools and numbers come from the main agent's chat only")  # MCP brief 3, row 11
+    if isinstance(request, dict) and request.get("action") == "project_files" and source == "mcp":
+        return _project_files_staged(request)  # MCP brief 2: the server's own copies, never the drop folder
+    command = _build(request, status)
+    return command if source == "ui" else _from(command, source)
+
+
+def _project_files_staged(request):
+    """MCP brief 2, row 4: `sr project files --json <name> --file <path>`, the one file the MCP server copied out of
+    its session's outbox into its own staging root (`<staging>/<16 hex>/<name>`); the drop folder is never taken here."""
+    staging, files = request.get("staging"), request.get("files")
+    if not isinstance(staging, str) or not staging.startswith("/"):
+        raise Refused("a file from chat is one the server staged: name its staging root")
+    if not isinstance(files, list) or len(files) != 1 or not isinstance(files[0], str):
+        raise Refused("a file from chat goes in one at a time")
+    path = files[0]
+    root = staging.rstrip("/") + "/"
+    parts = path[len(root):].split("/") if path.startswith(root) else []
+    if (len(parts) != 2 or not re.fullmatch(r"[0-9a-f]{16}", parts[0]) or not parts[1] or parts[1].startswith(".")
+            or not Path(path).is_file() or Path(path).is_symlink()):
+        raise Refused("a file from chat must be one the server staged, at <staging>/<its folder>/<its name>")
+    return Command(("project", "files", "--json", project_name(request.get("name")), "--file", path), frozenset({2}))
+
+
+def _from(command, source):
+    """`command` with the source word the builder itself added (both the flag and its value are marked in `added`) set to
+    `source`. A word the owner typed sits after `--` as one argument and is never marked, so it is never touched; an idea's
+    `--source <task>` isn't marked either."""
+    args = list(command.args)
+    for i in range(len(args) - 1):
+        if args[i] == "--source" and args[i + 1] == ADDED[2] and i in command.added and i + 1 in command.added:
+            args[i + 1] = source
+    return replace(command, args=tuple(args))
+
+
+def _build(request, status):
     if not isinstance(status, dict):
         raise Refused("the router's status could not be read, so nothing can be checked or run")
     if not isinstance(request, dict):
@@ -768,9 +914,13 @@ def build(request, status):
             raise Refused("undo is true or false")
         return Command(("forget", "--json", _task_id(request.get("task_id")), *(("--undo",) if undo else ())),
                        frozenset({1}))
+    if action == "auto_on" and request.get("night") is not None:  # MCP brief 3, row 11: a night run, from chat
+        return _night_on(request)
     if action in ("auto_on", "auto_off"):  # brief 34 (decision 10): the project's Auto switch; --on confirmed on the page first
         return Command(("auto", "--json", "--source", "ui", project_name(request.get("name")),
                         "--on" if action == "auto_on" else "--off"), frozenset({1, 2, 3}))
+    if action in NIGHT_ACTIONS:
+        return _night_tool(request)
     if action == "plan_stop_here":  # brief 34 (decision 13): a step's Stop here toggle in the plan's panel
         step = request.get("step")
         if not isinstance(step, str) or not STEP.fullmatch(step):
@@ -811,7 +961,18 @@ def build(request, status):
         anyway = request.get("anyway")
         if anyway not in (None, False, True) or (anyway and action != "land"):  # brief 29.1 (decision 21)
             raise Refused("anyway goes only with land, as true")
-        return Command((action, "--json", task, *(("--anyway",) if anyway else ())), frozenset({1}))
+        before, usage = request.get("before_step"), request.get("usage")
+        if (before is not None or usage is not None) and (action != "land" or anyway):
+            raise Refused("before_step and usage go only with land, never with anyway")  # MCP brief 3, rows 11 and 12
+        tail = ()
+        if before is not None:
+            if not isinstance(before, int) or isinstance(before, bool) or before < 2:
+                raise Refused("before_step is a step number from 2 (up to before step 1 lands nothing)")
+            tail += ("--before-step", str(before))
+        if usage is not None:
+            tail += ("--usage", "--", _night_words(usage, 80, "the /usage reading"))
+        args = (action, "--json", task, *(("--anyway",) if anyway else ()), *tail)
+        return Command(args, frozenset({1}), hidden=(len(args) - 1, "the /usage reading") if usage is not None else ())
     if action == "split_skip":
         return Command(("split", "--json", "--skip", task), frozenset({1}))
     choice, skills = request.get("choice"), request.get("skills") or {}

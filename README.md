@@ -28,7 +28,7 @@ Teams put several agents on one task. Each has default agents, and you can swap 
 | `redteam` | One agent builds, two others attack it on their own (neither sees the other's list), the builder revises against both, fixing each attack or saying why it doesn't apply, and a checker confirms. When Cursor, the second attacker, isn't available, the team runs with one attacker and says so. |
 | `vote` | Three agents answer the same short question on their own; the majority wins, and a tie comes to you. |
 | `split` | Claude breaks a task that is really several things into 2 to 4 pieces, each with its own team and a line on why. You approve or edit the plan, the pieces run one at a time, Claude joins the results and ChatGPT checks the whole. |
-| `plan` | On a project: Claude turns a goal into up to 12 steps, ChatGPT and Cursor each attack the plan, Claude revises it, and ChatGPT checks it before you approve. |
+| `plan` | On a project: Claude turns a goal into up to 24 steps (a setting), ChatGPT and Cursor each attack the plan, Claude revises it, and ChatGPT checks it before you approve. |
 
 ## Work on a project
 

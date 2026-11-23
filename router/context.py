@@ -134,6 +134,8 @@ def needs_handoff(task, agent):
     Grok (rules v2.25, "Grok as doer"). Brief 29 (decision 13): never a piece of a split, which returns no handoff
     section (its checker judges it against its own task); the split returns the one section."""
     plan = "mode" in task.keys() and task["mode"] == "plan"  # brief 33.1 (decision 8): the router writes a plan's entry
+    if "mode" in task.keys() and task["mode"] == "fix":  # MCP brief 3, row 7: a night's fix check has no doer's result
+        return False
     piece = log.is_piece(task) and not log.is_run_step(task)  # brief 34 (decision 2): a run's step returns its sections
     return bool(log.project_of(task)) and agent not in NO_CONTRACT_AGENTS and not piece and not plan
 
@@ -391,7 +393,39 @@ def _spec_for(conn, task, kind, role):
     if text is None:
         return "", None
     name = log.project_of(task) or ""
-    return spec.block_for(name, text, judge=notes.judging(kind, role)), spec.record_of(text, owner)
+    judge = notes.judging(kind, role)
+    covers = None if judge else _builder_covers(conn, task, kind, role)
+    if covers is None:
+        return spec.block_for(name, text, judge=judge), spec.record_of(text, owner)
+    sent, left = spec.slice_for(text, covers)  # MCP brief 3, row 3 (A13): a plan step's builder, its examples only
+    record = spec.record_of(sent, owner)
+    if left:
+        record = {**record, "left_out_examples": left, "whole_hash": spec.digest(text)}
+    return spec.block_for(name, sent), record
+
+
+def _builder_covers(conn, task, kind, role):
+    """MCP brief 3, row 3 (A13): the example labels a plan step's builder call covers, for its spec slice; None (the
+    spec whole) for a call that isn't a builder's, a task that isn't a plan step, a plan whose spec had no labelled
+    examples, or a step with no `covers:` line (a plan from before brief 33.2)."""
+    from router import plan, roles  # plan and roles read this module's neighbours; kept local
+    keys = task.keys() if hasattr(task, "keys") else task
+    mode = task["mode"] if "mode" in keys else "route"
+    if roles.role_of(kind, role, mode=mode, project=True) != "builder":
+        return None
+    found = plan.step_of(task)
+    if not found:
+        return None
+    plan_row = log.get_task(conn, found["plan"])
+    record = plan.record_of(plan_row) if plan_row is not None else None
+    steps = plan.steps_of(record)
+    k = found["step"]
+    if not record or not 1 <= k <= len(steps) or not ((record.get("spec") or {}).get("examples")):
+        return None
+    step = steps[k - 1]
+    if not isinstance(step.get("covers"), list):
+        return None
+    return [c["label"] for c in step["covers"] if isinstance(c, dict) and c.get("label")]
 
 
 def _instructions_for(conn, task, agent, kind, role):

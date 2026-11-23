@@ -449,3 +449,37 @@ def claude_stream(text="The answer.", *, model="claude-sonnet-5-5", used=None, t
     events.append({"type": "result", "subtype": "success", "is_error": is_error, "result": text, "total_cost_usd": 0.0,
                    "modelUsage": {m: {"costUSD": 0.0} for m in (used if used is not None else [model])}})
     return "\n".join(json.dumps(e) for e in events) + "\n"
+
+
+class FakeSecurity:
+    """MCP brief 0, row 3: stands in for /usr/bin/security (router/canaries.py's keychain check): a dict of items,
+    never the real keychain. A command the helper must never run, or an item that isn't its own, fails the test."""
+
+    def __init__(self, add_exit=0, delete_exit=0, find_exit=None):
+        self.items, self.calls = {}, []
+        self.add_exit, self.delete_exit, self.find_exit = add_exit, delete_exit, find_exit
+
+    def __call__(self, argv, **kwargs):
+        import subprocess
+        from router import canaries
+        assert isinstance(argv, list) and argv[0] == canaries.SECURITY
+        assert argv[1] in ("add-generic-password", "find-generic-password", "delete-generic-password"), argv[1]
+        self.calls.append(argv[1])
+        password = argv[-1] == "-w"
+        pairs = argv[2:-1] if password else argv[2:]
+        opts = dict(zip(pairs[::2], pairs[1::2]))
+        service = opts["-s"]
+        assert opts["-a"] == canaries.KEYCHAIN_ACCOUNT and service.startswith(canaries.KEYCHAIN_PREFIX)
+        if argv[1] == "add-generic-password":
+            if self.add_exit == 0:
+                self.items[service] = opts["-w"]
+            return subprocess.CompletedProcess(argv, self.add_exit, "", "")
+        if argv[1] == "delete-generic-password":
+            if self.delete_exit == 0:
+                self.items.pop(service, None)
+            return subprocess.CompletedProcess(argv, self.delete_exit, "", "")
+        if self.find_exit is not None:
+            return subprocess.CompletedProcess(argv, self.find_exit, "", "could not be found")
+        if service in self.items:
+            return subprocess.CompletedProcess(argv, 0, self.items[service] + "\n" if password else "attributes", "")
+        return subprocess.CompletedProcess(argv, 44, "", "The specified item could not be found in the keychain.")

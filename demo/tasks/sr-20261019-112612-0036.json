@@ -309,6 +309,8 @@
   "done": 2,
   "total": 4,
   "hash": "93a8e0e23b6f55c0f37185f28fed7f053fdfbd40c1ac2b9ede887b896249b7d2",
+  "text": null,
+  "text_why": "the plan isn't waiting for approval",
   "coverage": {
    "covered": [
     "E1",

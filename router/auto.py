@@ -25,8 +25,10 @@ STOPS = ("stop_here", "budget", "failed", "blocked", "unchecked", "stopped", "ne
          "refused", "unavailable", "credits", "label", "finished",
          "spec_changed",
          "stuck",
-         "subagent_limit")  # lift brief 3, row 4 (Q13): a step's builder call stopped at its sub-agent limit  # lift brief 1, row 2 (2.60, Limits): a step's call had no output for stuck_minutes  # brief 33.2 (decision 7.2): SPEC.md changed since the run started
+         "subagent_limit",
+         "fix_failed")  # MCP brief 3, row 7: a night's fix failed its check on every attempt (no door opens)  # lift brief 3, row 4 (Q13): a step's builder call stopped at its sub-agent limit  # lift brief 1, row 2 (2.60, Limits): a step's call had no output for stuck_minutes  # brief 33.2 (decision 7.2): SPEC.md changed since the run started
 SPEC_CHANGED = "spec_changed"
+FIX_MODE = "fix"                       # MCP brief 3: a night's fix check, a task row of the run (rows 4 and 7)
 SPEC_STOP_WHY = "SPEC.md changed since the run started"
 SPEC_ON_LINE = "The remaining steps will use the new SPEC.md."  # the on-again confirm's line
 
@@ -193,10 +195,71 @@ def hook_budget(environ, db_path, *, root, is_real_log):
     return n
 
 
+# ---------- MCP brief 3 (section 10): the live check's two hooks, test-only, scratch log only ----------
+
+STEP_FAIL_ENV = "SR_INJECT_STEP_FAIL"    # `<k>`: step k's attempts end failed_check with no model call
+STEP_PLANT_ENV = "SR_INJECT_STEP_PLANT"  # a JSON file {relative path: text}: the bytes each injected try leaves in the copy
+AUTO_STOP_ENV = "SR_INJECT_AUTO_STOP"    # `<code>:<k>`: the run stops with that code before step k, no model call
+AUTO_STOP_CODES = ("blocked", "need")    # the stops the live check can't reach for real (budget, Stop here and a changed
+#                                          spec are reached for real: SR_AUTO_BUDGET, sr plan --stop-here, a spec save)
+PLANT_MOST = 1_000_000                   # the plant file's bytes, at most
+INJECTED_WHY = "injected"                # the step row's route reason starts with it: its rows are marked injected
+
+
+def _hook_refused(name, is_real_log, db_path, root):
+    if is_real_log(db_path, root=root):
+        raise AutoError(f"{name} is test-only and works only on a scratch log; this is the real log (router.db in the main "
+                        "checkout), or git could not say which log it is.")
+
+
+def hook_step_fail(environ, db_path, *, root, is_real_log):
+    """`SR_INJECT_STEP_FAIL=<k>` with its `SR_INJECT_STEP_PLANT` file: (k, {path: text}) or None when unset. AutoError
+    (nothing written) on the real log, a k that isn't a whole number from 1, or a plant that isn't a small JSON object of
+    relative paths to texts outside the paths no fix may touch."""
+    raw = (environ or {}).get(STEP_FAIL_ENV)
+    if raw is None or raw == "":
+        return None
+    _hook_refused(STEP_FAIL_ENV, is_real_log, db_path, root)
+    if not raw.isdigit() or int(raw) < 1:
+        raise AutoError(f"{STEP_FAIL_ENV} takes a step number, not {raw!r}.")
+    plant = {}
+    where = (environ or {}).get(STEP_PLANT_ENV)
+    if where:
+        try:
+            if os.path.islink(where) or not os.path.isfile(where) or os.path.getsize(where) > PLANT_MOST:
+                raise ValueError("not a small regular file")
+            with open(where, encoding="utf-8") as f:
+                plant = json.load(f)
+        except (OSError, ValueError) as e:
+            raise AutoError(f"{STEP_PLANT_ENV} names no usable plant file ({type(e).__name__}).") from None
+        if not isinstance(plant, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in plant.items()):
+            raise AutoError(f"{STEP_PLANT_ENV}'s file is a JSON object of relative paths to texts.")
+        from router import tiers
+        for path in plant:
+            parts = path.replace("\\", "/").split("/")
+            if path.startswith("/") or ".." in parts or not path.strip() or tiers.is_tier4_path(path) or "\x00" in path:
+                raise AutoError(f"{STEP_PLANT_ENV}'s file names a path a step may not write.")
+    return int(raw), plant
+
+
+def hook_auto_stop(environ, db_path, *, root, is_real_log):
+    """`SR_INJECT_AUTO_STOP=<code>:<k>`: (code, k) or None when unset; AutoError on the real log or a bad value."""
+    raw = (environ or {}).get(AUTO_STOP_ENV)
+    if raw is None or raw == "":
+        return None
+    _hook_refused(AUTO_STOP_ENV, is_real_log, db_path, root)
+    code, _, k = raw.partition(":")
+    if code not in AUTO_STOP_CODES or not k.isdigit() or int(k) < 1:
+        raise AutoError(f"{AUTO_STOP_ENV} takes {' or '.join(AUTO_STOP_CODES)}:<step>, not {raw!r}.")
+    return code, int(k)
+
+
 def used_calls(conn, run_id):
     """Every model call row of the run's tasks (its steps, every attempt; retries, takeovers and re-asks included)."""
     total = 0
     for row in log.pieces_of(conn, run_id):
+        if (row["mode"] or "") == FIX_MODE:  # MCP brief 3, row 4: a fix check counts in the night's allowance instead
+            continue
         total += sum(1 for c in log.calls_for(conn, row["task_id"]) if c["agent"] in COUNTED_AGENTS)
     return total
 
@@ -266,9 +329,47 @@ def view(conn, row):
             "passed_marks": record.get("passed_marks") or [], "off_requested": bool(record.get("off_requested")),
             "hook": bool(record.get("hook")), "copy": bool(found and found.get("copy")),
             "next": next_open(record), "words": words(row, record, used),
-            "tests": tests_sum(step_test_runs(conn, record)),  # brief 33.2 (decision 16): the steps' test runs, summed
+            "tests": tests_sum(runs := step_test_runs(conn, record)),  # brief 33.2 (decision 16): the steps' test runs
+            "step_tests": last_tests(runs),  # MCP brief 3, row 1 (A11): each passed step's last run, for `job`
             "spec_hash": record.get("spec_hash"),  # brief 33.2 (decision 7.2): the SPEC.md the run runs under
-            "ways": spec_stop_ways(True) if (record.get("stop") or {}).get("code") == SPEC_CHANGED else None}
+            "night": record.get("night"),  # MCP brief 3, row 4: the night record (None on a run with no night flags)
+            "recap": _recap_or_none(conn, row) if record.get("night") else None,  # MCP brief 3, row 9
+            "ways": spec_stop_ways(True) if (record.get("stop") or {}).get("code") == SPEC_CHANGED else None,
+            "so_far": so_far(conn, row, record) if found and found.get("copy") else None}  # MCP brief 2, row 1
+
+
+def so_far(conn, row, record=None):
+    """MCP brief 2, row 1: on a stopped run with a passed step, what Land the run so far would land, read without
+    changing the copy: the steps that land (`steps` [first, last], `lands` each, `of` the plan's total), their size
+    (`files`, `plus`, `minus`) and `unchecked`, a landing step whose check didn't end passed or fixed. The size is the copy's
+    base against the stopped step's own start snapshot when Land the run so far would put the copy back there, else the
+    copy as it stands (a stop before a step starts, or after one that ended), as the land itself reads it. Derived, never
+    stored; None on any other run."""
+    from router import copies, gitops  # both read git; kept local
+    record = record if record is not None else (log.auto_of(row) or {})
+    if run_state(row, record) != "stopped" or not copies.exists(row["task_id"]):
+        return None
+    views = [v for v in step_views(conn, record) if v["covered"] and v["state"] == "done"]
+    if not views:
+        return None
+    stop = record.get("stop") or {}
+    k = stop.get("step")
+    entry = step_entry(record, k) if k else None
+    target = None
+    if entry is not None and entry.get("attempt") and entry.get("state") != "done":
+        name = f"step-{k}-{entry['attempt']}-start"
+        if copies.has_snapshot(row["task_id"], name):
+            target = name
+    try:
+        changed = copies.between(row["task_id"], "base", target) if target else copies.as_it_stands(row["task_id"])
+    except (copies.CopyError, gitops.GitError, OSError):
+        return None  # a read never fails the JSON: what can't be read is left out
+    lands = [v["k"] for v in views]
+    return {"steps": [lands[0], lands[-1]], "of": len(record.get("steps") or ()), "lands": lands,
+            "files": len(changed), "plus": sum(c["plus"] or 0 for c in changed),
+            "minus": sum(c["minus"] or 0 for c in changed),
+            "unchecked": [v["k"] for v in views if v["outcome"] not in ("passed", "fixed")],
+            "snapshot": target or "as it stands"}
 
 
 def words(row, record, used=None):
@@ -378,7 +479,26 @@ def run_entry(run_row, step_rows, sections, *, date):
             last = parts
     status = (last or {}).get("status") or ["—"]
     nxt = (last or {}).get("next") or ["—"]
-    return "\n".join([head, "Produced:", *(produced or ["—"]), "Status:", *status, "Next:", *nxt])
+    lines = [head, "Produced:", *(produced or ["—"]), "Status:", *status, "Next:", *nxt]
+    lines += night_entry_lines(record)  # MCP brief 3, row 9: the night's fixes, tier 3 first
+    return "\n".join(lines)
+
+
+def night_entry_lines(record):
+    """A night run's entry lines: each checked fix, tier 3 first, one line each. [] off a night or with no fix. The /usage
+    readings stay out: they go in the recap only (decision 15.4), and the entry rides in every later prompt (live check,
+    21 Nov)."""
+    night = record.get("night") if isinstance(record.get("night"), dict) else None
+    if night is None:
+        return []
+    fixes = [f for f in night.get("fixes") or () if f.get("tier") and f.get("verdict")]
+    out = []
+    if fixes:
+        out.append("Fixes tonight (the main agent's, judged by the router's tests and the step's checker):")
+        for f in sorted(fixes, key=lambda x: -(x.get("tier") or 0)):
+            out.append(f"- step {f['step']}, attempt {f['attempt']}: tier {f['tier']} ({'; '.join(f.get('why') or [])}); "
+                       f"check {str(f.get('verdict')).lower()}")
+    return out
 
 
 # ---------- the steps' test runs (brief 33.2, decision 16: 34's D2) ----------
@@ -399,6 +519,17 @@ def step_test_runs(conn, record):
             if tests is not None:
                 runs.append(tests)
         found[k] = runs
+    return found
+
+
+def last_tests(by_step):
+    """MCP brief 3, row 1 (A11): each passed step's last test run that ran, in step order: [{step, outcome, summary}]
+    (a step with none is left out). The MCP's `job` quotes each summary under the run's sum."""
+    found = []
+    for k, runs in sorted((by_step or {}).items()):
+        ran = [r for r in runs if (r or {}).get("outcome") in RAN]
+        if ran:
+            found.append({"step": k, "outcome": ran[-1].get("outcome"), "summary": ran[-1].get("summary")})
     return found
 
 
@@ -524,3 +655,168 @@ def stale_running_stopped(record):
         if step.get("state") == "running":
             step["state"] = "stopped"
     return record
+
+
+# ---------- MCP brief 3, row 9: Land up to before step k, and the recap (A3, A11) ----------
+
+def before_step_problem(conn, row, k, record=None):
+    """Why the run can't land up to before step k, or None: a run finished or stopped, k from 2 to the last step (k = 1
+    lands nothing: Discard run instead), every covered step before k passed."""
+    record = record if record is not None else (log.auto_of(row) or {})
+    state = run_state(row, record)
+    if state not in ("stopped", "finished"):
+        return f"#{row['n']} is {state}; a run lands up to before a step once it is finished or stopped"
+    total = len(record.get("steps") or ())
+    if not isinstance(k, int) or isinstance(k, bool) or k < 1 or k > total:
+        return f"plan #{record.get('n')} has steps 1 to {total}, not {k}"
+    if k == 1:
+        return "up to before step 1 lands nothing: Discard run instead"
+    for entry in record.get("steps") or ():
+        if entry["k"] < k and entry.get("state") != "done":
+            return f"step {entry['k']} didn't pass, so the run can't land up to before step {k}"
+    return None
+
+
+def before_step_snapshot(task_id, k):
+    """Step k's own first start snapshot (the copy as step k − 1 left it; later attempts start from the same bytes), or
+    None when step k never started (then the copy as it stands is what step k − 1 left)."""
+    from router import copies  # copies reads git; kept local
+    name = f"step-{k}-1-start"
+    return name if copies.has_snapshot(task_id, name) else None
+
+
+def before_step(conn, row, k, record=None):
+    """MCP brief 3, row 9: what Land up to before step k would land, read without changing the copy, as `so_far` reads:
+    {k, steps [first, last], lands, of, files, plus, minus, snapshot}, or None when it can't (`before_step_problem`)."""
+    from router import copies, gitops  # both read git; kept local
+    record = record if record is not None else (log.auto_of(row) or {})
+    if before_step_problem(conn, row, k, record) is not None or not copies.exists(row["task_id"]):
+        return None
+    target = before_step_snapshot(row["task_id"], k)
+    try:
+        changed = copies.between(row["task_id"], "base", target) if target else copies.as_it_stands(row["task_id"])
+    except (copies.CopyError, gitops.GitError, OSError):
+        return None
+    lands = [e["k"] for e in record.get("steps") or () if e["k"] < k and e["k"] >= int(record.get("from_step") or 1)]
+    return {"k": k, "steps": [lands[0], lands[-1]] if lands else None, "lands": lands,
+            "of": len(record.get("steps") or ()), "files": len(changed), "plus": sum(c["plus"] or 0 for c in changed),
+            "minus": sum(c["minus"] or 0 for c in changed), "snapshot": target or "as it stands"}
+
+
+def _recap_or_none(conn, row):
+    """The recap, or None: a read never fails the JSON (what can't be read is left out)."""
+    try:
+        return recap(conn, row)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+FIX_DIFF_LINES = 40  # a fix's diff lines in the recap; the rest counted
+
+
+def _step_tasks(conn, run_id, k):
+    return [r for r in log.pieces_of(conn, run_id) if (log.plan_step_of(r) or {}).get("step") == k]
+
+
+def _musts_of(conn, tasks, done):
+    """Every must a step's checkers raised, closed or not: each first check's musts, `fixed` when its re-check said so
+    or (the step done) a later check of the step passed, else `open`."""
+    from router import checking  # checking reads log; kept local
+    found, rows = [], list(tasks)
+    for i, task in enumerate(rows):
+        calls = log.calls_for(conn, task["task_id"])
+        first = checking.first_check_row(calls)
+        if first is None or not first["text"]:
+            continue
+        reading = checking.read_check(first["text"])
+        re_row = next((c for c in reversed(calls) if c["kind"] == "recheck" and c["status"] == "done"), None)
+        states = {}
+        if re_row is not None:
+            for line in checking.read_recheck(re_row["text"], reading).lines or ():
+                states[line.n] = line.state
+        later_passed = done and i < len(rows) - 1
+        for item in reading.items:
+            if item.tag != "must":
+                continue
+            fixed = states.get(item.n) == "fixed" or later_passed or (done and i == len(rows) - 1)
+            found.append({"task": task["n"], "n": item.n, "text": item.text, "state": "fixed" if fixed else "open"})
+    return found
+
+
+def _fix_before_after(conn, run_id, fix):
+    """A fix's before and after: the step words and the test command it changed, whole; its files' diff lines, at most
+    40, the rest counted."""
+    from router import copies  # copies reads git; kept local
+    before = (fix.get("overrides") or {}).get("before") or {}
+    after = (fix.get("overrides") or {}).get("after") or {}
+    words = []
+    steps_a, steps_b = before.get("steps") or {}, after.get("steps") or {}
+    for k in sorted(set(steps_a) | set(steps_b), key=lambda x: int(x)):
+        for field in ("text", "done_when"):
+            was, now = (steps_a.get(k) or {}).get(field), (steps_b.get(k) or {}).get(field)
+            if was != now:
+                words.append({"step": int(k), "field": field, "before": was, "after": now})
+    tests = ({"before": before.get("tests"), "after": after.get("tests")} if before.get("tests") != after.get("tests")
+             else None)
+    lines, more = [], 0
+    if not copies.exists(run_id):  # a landed or discarded run's copy is gone: the words and the test command still read
+        return {"words": words, "tests": tests, "diff": lines, "diff_more": more}
+    name = f"fix-{fix['step']}-{fix['attempt']}-check"
+    if not copies.has_snapshot(run_id, name):
+        name = f"fix-{fix['step']}-{fix['attempt']}-now"
+    if fix.get("snapshot") and copies.has_snapshot(run_id, fix["snapshot"]) and copies.has_snapshot(run_id, name):
+        diff = [x for x in copies.diff_text(run_id, name, since=fix["snapshot"]).splitlines()
+                if x.startswith(("+", "-")) and not x.startswith(("+++", "---"))]
+        lines, more = diff[:FIX_DIFF_LINES], max(0, len(diff) - FIX_DIFF_LINES)
+    return {"words": words, "tests": tests, "diff": lines, "diff_more": more}
+
+
+def recap(conn, row):
+    """MCP brief 3, row 9 (A3, A11): a run's recap, derived, on `sr show --json`'s `auto.recap`: each step (team,
+    attempts, fix attempts, every must its checkers raised with fixed or open, its tests' last line, its files and +/−);
+    the fixes by tier, tier 3 first (before and after, the reason, the checker's verdict, and for a tier-3 fix the land up
+    to before its step); the yardstick changes (tier 2); the calls against the budget and the fix checks against the
+    allowance; what is left open; both /usage readings. Agents' and the main agent's words ride as fields the MCP wraps."""
+    record = log.auto_of(row)
+    if record is None:
+        return None
+    night = record.get("night") if isinstance(record.get("night"), dict) else None
+    fixes = list((night or {}).get("fixes") or ())
+    steps = []
+    for entry in record.get("steps") or ():
+        k = entry["k"]
+        tasks = _step_tasks(conn, row["task_id"], k)
+        final = log.get_task(conn, entry["task_id"]) if entry.get("task_id") else None
+        found = log.project_files_of(final) if final is not None and "project_files" in final.keys() else None
+        changed = (found or {}).get("changed") or []
+        tests = (found or {}).get("tests") or {}
+        steps.append({"k": k, "team": entry.get("team"), "state": entry.get("state"),
+                      "attempts": int(entry.get("attempt") or 0), "fix_attempts": sum(1 for f in fixes if f["step"] == k),
+                      "task": final["n"] if final is not None else None,
+                      "musts": _musts_of(conn, tasks, entry.get("state") == "done"),
+                      "tests": tests.get("summary"), "files": len(changed),
+                      "plus": sum(c.get("plus") or 0 for c in changed), "minus": sum(c.get("minus") or 0 for c in changed)})
+    shown = []
+    for fix in sorted(fixes, key=lambda f: -(f.get("tier") or 0)):  # stable: tier 3 first, then 2, then 1, in order
+        if not fix.get("tier"):
+            continue
+        task = log.get_task(conn, fix["task"]) if fix.get("task") else None
+        item = {"step": fix["step"], "attempt": fix["attempt"], "tier": fix["tier"], "why": list(fix.get("why") or []),
+                "state": fix.get("state"), "reason": fix.get("reason"), "verdict": fix.get("verdict"),
+                "calls": fix.get("calls") or 0, "task": task["n"] if task is not None else None,
+                "files": list(fix.get("files") or []), **_fix_before_after(conn, row["task_id"], fix)}
+        if fix["tier"] == 3:
+            item["before_step"] = before_step(conn, row, fix["step"], record)
+        shown.append(item)
+    over = ((night or {}).get("overrides") or {}).get("tests")
+    from router import projects  # projects reads the registry; kept local
+    project_tests = projects.tests_of(log.project_of(row)) if log.project_of(row) else None
+    return {"steps": steps, "fixes": shown, "yardstick": [f for f in shown if f["tier"] == 2],
+            "tier3": sum(1 for f in shown if f["tier"] == 3),
+            "calls": {"used": used_calls(conn, row["task_id"]), "budget": record.get("budget"),
+                      "fix_checks": (night or {}).get("used") or 0, "allowance": (night or {}).get("allowance")},
+            "left_open": {"musts_on_landing_steps": "never: a step lands only when its check passed or fixed",
+                          "tests_not_kept": list(over) if over and list(over) != list(project_tests or []) else None,
+                          "warnings": list((night or {}).get("warnings") or [])},
+            "usage": {"before": (night or {}).get("usage_before"), "after": (night or {}).get("usage_after")},
+            "night": night is not None, "closed": (night or {}).get("closed")}

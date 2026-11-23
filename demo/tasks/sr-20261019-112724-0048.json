@@ -184,8 +184,12 @@
   "next": 3,
   "words": "Auto stopped: the budget is reached: 14 of 14 calls used",
   "tests": "No tests ran: no test command",
+  "step_tests": [],
   "spec_hash": null,
-  "ways": null
+  "night": null,
+  "recap": null,
+  "ways": null,
+  "so_far": null
  },
  "connectors": null,
  "instructions": null,

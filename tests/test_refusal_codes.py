@@ -305,3 +305,16 @@ def test_every_marked_code_is_known():
     text = Path(cli.__file__).read_text()
     found = set(re.findall(r'code="([a-z_]+)"', text)) | set(re.findall(r"code='([a-z_]+)'", text))
     assert found and found <= set(receipt.REFUSAL_CODES) | set(log.RETURN_CODES), found - set(receipt.REFUSAL_CODES)
+
+
+def test_every_night_refusal_code_is_known():
+    """MCP brief 3: the night tools pass their codes through `_night_refuse` and `night.door_refusal`, which the
+    marked-code scan above can't see, so they are read here."""
+    import re
+    from pathlib import Path
+    from router import night
+    text = Path(cli.__file__).read_text()
+    found = set(re.findall(r'_night_refuse\(out, "([a-z_0-9]+)"', text))
+    found |= set(re.findall(r'return "([a-z_0-9]+)", f?"', Path(night.__file__).read_text()))
+    assert {"no_night", "no_door", "tier_too_high", "resumed_once"} <= found
+    assert found <= set(receipt.REFUSAL_CODES), found - set(receipt.REFUSAL_CODES)

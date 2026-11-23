@@ -212,7 +212,7 @@ class World:
         return f"sr-{self.frozen.now:%Y%m%d-%H%M%S}-{self.count:04x}"
 
     def route(self, minute, text, answer, *, worker=None, chatgpt=None, hook=None, wait=True, chat=None, project=None,
-              files=(), hindsight=None, available=None, model_flags=()):
+              files=(), hindsight=None, available=None, model_flags=(), source="cli"):
         self.frozen.at(minute)
         clock = Clock()
         hook = hook or Hook()
@@ -221,7 +221,7 @@ class World:
                       chatgpt=chatgpt or Scripted("PASS"), codex_login=lambda: True, fetch=hook.fetch, close=hook.close,
                       sleep=clock.sleep, clock=clock, wait=wait, ask=None, chat=chat, project=project, files=list(files),
                       frames=fake_frames, pages=fake_pages, hindsight=hindsight, available=available,
-                      model_flags=list(model_flags), out=_quiet)  # brief 33.3: a task's own model choice
+                      model_flags=list(model_flags), source=source, out=_quiet)  # brief 33.3: a task's own model choice
         return self.last()
 
     def check(self, minute, *, hook, worker=None, chatgpt=None, available=None):
@@ -948,6 +948,7 @@ def _autos(w):
     for entry, row in ((auto.step_entry(record, 1), m1), (auto.step_entry(record, 2), m2)):
         entry.update(state="done", attempt=1, task_id=row["task_id"], calls=len(log.calls_for(w.conn, row["task_id"])), outcome="passed")
     record["used"] = auto.used_calls(w.conn, run["task_id"])
+    record["night"] = MULCH_NIGHT  # MCP brief 3, row 12: a night run, with a tier-2 and a tier-3 fix on its card
     log.set_auto(w.conn, run["task_id"], record)
     folder = tmp / "tasks" / run["task_id"]
     folder.mkdir(parents=True, exist_ok=True)
@@ -958,6 +959,27 @@ def _autos(w):
                                     "command": ["python3", "-m", "unittest"]})
     log.set_done(w.conn, run["task_id"], "Auto finished: every step passed; the run waits to land.", check_state="passed")
     cli._auto_note(w.conn, run["task_id"], auto.FINISHED_NOTE)
+
+
+# MCP brief 3, row 12: mulch-notes' run is a night run the owner turned on from chat; the main agent fixed a
+# whitespace slip in step 1's test (tier 2) and a done-when that asked for a date the spec never gives (tier 3). Invented.
+MULCH_NIGHT = {
+    "allowance": 2, "attempts": 2, "tiers": 3, "used": 2,
+    "suggested": {"budget": 12, "allowance": 2, "attempts": 2, "tiers": 3},
+    "usage_before": "38% of the week", "usage_after": None, "closed": None, "resumed": [], "warnings": [],
+    "overrides": {"steps": {"2": {"done_when": "test_note passes for a note with no date"}}, "tests": None},
+    "fixes": [
+        {"step": 1, "attempt": 1, "state": "passed", "tier": 2, "why": ["test_mulch.py changed with whitespace only"],
+         "files": [{"path": "test_mulch.py", "kind": "test", "plus": 1, "minus": 1}],
+         "overrides": {"before": {"steps": {}, "tests": None}, "after": {"steps": {}, "tests": None}},
+         "reason": "A tab where the file uses spaces.", "task": None, "verdict": "PASS", "calls": 1,
+         "snapshot": "fix-1-1-before"},
+        {"step": 2, "attempt": 1, "state": "passed", "tier": 3, "why": ["step 2's done-when changed"],
+         "files": [],
+         "overrides": {"before": {"steps": {}, "tests": None},
+                       "after": {"steps": {"2": {"done_when": "test_note passes for a note with no date"}}, "tests": None}},
+         "reason": "The done-when asked for a date the spec never gives.", "task": None, "verdict": "PASS", "calls": 1,
+         "snapshot": "fix-2-1-before"}]}
 
 
 MULCH_DIFF = """diff --git a/mulch.py b/mulch.py
@@ -1346,9 +1368,10 @@ def build_log(w):
                                    "FIX\n1. not fixed: test_overdue_first still expects kale first."), project="seed-library")
     _file_mode(w, row, state="none", changed=[{"path": "loans.py", "status": "changed", "plus": 1, "minus": 1}],
                diff=FAILING_DIFF, tests_out=FAILING_TESTS, outcome="failed", exit_code=1, summary="FAILED (failures=1)")
-    # 33. a change waiting to land: Land or Discard, each behind the confirm
+    # 33. a change waiting to land: Land or Discard, each behind the confirm; sent from chat (the MCP), so its card says
+    # "from chat" (MCP cleanup, row 8)
     row = w.route(145.0, "Count how many times each seed packet is lent, with a test.", jev("code", 0.97),
-                  worker=Scripted(WAITING_RESULT), project="seed-library")
+                  worker=Scripted(WAITING_RESULT), project="seed-library", source="mcp")
     _file_mode(w, row, state="waiting", changed=[{"path": "packets.py", "status": "changed", "plus": 4, "minus": 1},
                                                  {"path": "test_packets.py", "status": "added", "plus": 9, "minus": 0}],
                diff=WAITING_DIFF, tests_out=PASSING_TESTS, outcome="passed", exit_code=0, summary="OK")

@@ -17,7 +17,8 @@ from router import log, plan_limit
 WAITING_ON = ("needs_label", "split_plan", "pick", "vote_pick", "grok", "piece", "probe", "memory",
               "land",  # brief 28 (decision 10): a delivered change waiting to be landed or discarded
               "answers",  # brief 33.4 (decision 5): a plan that asked its questions
-              "connector_write")  # the connector brief (row 9): a delivered result whose click write waits
+              "connector_write",  # the connector brief (row 9): a delivered result whose click write waits
+              "fix")  # MCP brief 3, row 7: a night's fix check that said FIX waits on the main agent's next fix
 OUTCOMES = ("passed", "fixed", "failed_check", "returned", "cancelled", "timed_out", "picked", "tie", "skipped",
             "stopped", "unchecked", "plan_limit", "process_ended",
             "stuck",  # lift brief 1, row 2 (2.60, Limits): its call had no output for stuck_minutes
@@ -75,6 +76,8 @@ def of(task, calls, *, plan=None, held=False, waiting=None, ordered=False, write
     if status == "returned":
         if mode == "auto":  # brief 34 (decision 1): a stopped run waits on the owner, whatever stopped it
             return State("auto", None)
+        if mode == "fix":  # MCP brief 3, row 7: its check said FIX; the main agent's next fix and fix_check re-check it
+            return State("fix", None)
         code = _get(task, "reason_code")
         if code:  # a return: the code its maker stored (brief 21); only a label can still be given
             if code == "needs_label" and not _get(task, "answered_by"):

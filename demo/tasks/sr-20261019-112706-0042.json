@@ -203,8 +203,12 @@
   "next": 4,
   "words": "Auto · step 3 of 4 · 4 of 29 calls",
   "tests": "No tests ran: no test command",
+  "step_tests": [],
   "spec_hash": null,
-  "ways": null
+  "night": null,
+  "recap": null,
+  "ways": null,
+  "so_far": null
  },
  "connectors": null,
  "instructions": null,

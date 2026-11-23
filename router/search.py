@@ -79,6 +79,18 @@ ROOTED_KEYS = frozenset({"claude_files", "claude_commands", "claude_pages", "cod
                          "claude_subagents"})
 
 
+# MCP brief 0, row 3: the three checks that prove a shell carry the keychain check (k) (`router/canaries.py`); a pass
+# keeps `"keychain": true`, and one without it (from before the check) reads as no pass, so each runs once more.
+KEYCHAIN_KEYS = frozenset({"claude_commands", "codex_build", "codex_readonly"})
+
+
+def counts(key, entry):
+    """True when a pass record counts today: at this copies root (`same_root`), and, for a check that proves a shell,
+    made with the keychain check in it."""
+    return same_root(key, entry) and (key not in KEYCHAIN_KEYS
+                                      or (isinstance(entry, dict) and entry.get("keychain") is True))
+
+
 def copies_root_now():
     """The copies root a copy check runs in now, as a string; None when it can't be read (a bad setting)."""
     from router import copies  # copies reads settings and safety; kept local
@@ -102,7 +114,7 @@ def ready(path, installed, key=SEARCH_KEY):
     exact Claude Code version (and, for a copy check, at this copies root)."""
     entry = _read(path).get(key)
     return (installed != "unknown" and isinstance(entry, dict) and entry.get("version") == installed
-            and same_root(key, entry))
+            and counts(key, entry))
 
 
 def passed_version(path, key):
@@ -117,6 +129,8 @@ def record_pass(path, version, now=None, key=SEARCH_KEY):
     data[key] = {"version": version, "passed_at": (now or datetime.now(timezone.utc)).isoformat(timespec="seconds")}
     if key in ROOTED_KEYS:
         data[key]["root"] = copies_root_now()
+    if key in KEYCHAIN_KEYS:  # a pass means every check of it held, the keychain check among them
+        data[key]["keychain"] = True
     path.write_text(json.dumps(data, indent=2) + "\n")
 
 

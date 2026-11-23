@@ -54,9 +54,15 @@ def render(answers):
     """The section the router writes from a plan's answers, or None with none (a new plan with no questions clears it)."""
     if not answers:
         return None
-    rows = [f"- {a['question']} **{a['answer']}**" + (" (the planner's guess)" if a.get("how") == "guess" else "")
-            for a in answers]
-    return "\n".join([HEADING, "", *rows])
+    return "\n".join([HEADING, "", *(f"- {a['question']} **{a['answer']}**{mark(a)}" for a in answers)])
+
+
+def mark(answer):
+    """The words after an answer in the section (MCP cleanup, row 9): the main agent's answer is its guess, whatever
+    it picked, as `docs/PLAN.md` says (`plan.how_words`); else the planner's guess is marked; the owner's own has none."""
+    if answer.get("by") == "main_agent":
+        return " (the main agent's guess)"
+    return " (the planner's guess)" if answer.get("how") == "guess" else ""
 
 
 def digest(section):

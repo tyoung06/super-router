@@ -334,7 +334,7 @@ class DemoReader:
         if code == 200:
             return code, body
         doc = {"api_version": 1, "spec": {"name": name, "folder": f"~/Projects/{name}", "exists": False, "text": "",
-                                          "hash": "", "chars": 0, "lines": 0, "max": 6000, "examples": [], "done_when": [],
+                                          "hash": "", "chars": 0, "lines": 0, "max": 20000, "examples": [], "done_when": [],
                                           "labeled": False, "git": True, "commits": True, "tracked": False,
                                           "commit_words": "Save makes one commit holding SPEC.md alone."}}
         return 200, json.dumps(doc).encode()

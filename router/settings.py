@@ -341,18 +341,36 @@ def grok_prompt_limit():
 # Brief 30 (decisions 7 and 12): the router notes' cap (the whole file) and a project's notes' cap, in characters. Phase 0
 # proposed both from the log: 6,000 keeps a full file under half of a typical Claude prompt; 20,000 sits well above the
 # largest project's notes today (2,308).
-NOTES_DEFAULTS = {"notes_max": 6000, "project_notes_max": 20000, "spec_max": 6000,
-                  "notes_piece_max": 8000}  # lift brief 1, row 8: each router notes piece  # brief 33.2: the spec's cap
+NOTES_DEFAULTS = {"notes_max": 6000, "project_notes_max": 20000, "spec_max": 20000,  # MCP brief 3, row 3
+                  "notes_piece_max": 8000,  # lift brief 1, row 8: each router notes piece  # brief 33.2: the spec's cap
+                  "plan_steps_max": 24}  # MCP brief 3, row 2 (A9): a plan's steps, at least 1, no ceiling in code
 
 
 def notes_setting(name):
-    """(value, where it came from) for `notes_max`, `project_notes_max` or `spec_max`. KeyError on any other name."""
+    """(value, where it came from) for `notes_max`, `project_notes_max`, `spec_max`, `notes_piece_max` or
+    `plan_steps_max`. KeyError on any other name."""
     default = NOTES_DEFAULTS[name]
     doc = _read()
     if name not in doc:
         return default, "default"
     value = doc[name]
     if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+        return value, SOURCE
+    return default, f"default; {name} in {SOURCE} is not a positive whole number"
+
+
+# MCP brief 3, row 10 (decision 20): how long a night run keeps the Mac awake after a stop a door may open, in minutes
+NIGHT_DEFAULTS = {"night_awake_minutes": 60}
+
+
+def night_setting(name):
+    """(value, where it came from) for `night_awake_minutes`. KeyError on any other name."""
+    default = NIGHT_DEFAULTS[name]
+    doc = _read()
+    if name not in doc:
+        return default, "default"
+    value = doc[name]
+    if _positive_int(value):
         return value, SOURCE
     return default, f"default; {name} in {SOURCE} is not a positive whole number"
 

@@ -1,0 +1,36 @@
+{
+  "disableClaudeAiConnectors": true,
+  "enabledMcpjsonServers": ["router"],
+  "permissions": {
+    "disableBypassPermissionsMode": "disable",
+    "blockWritesOutsideWorkingDirectories": true,
+    "additionalDirectories": ["{{PROJECT_FOLDER}}"],
+    "allow": [
+      "mcp__router__status", "mcp__router__jobs", "mcp__router__job",
+      "mcp__router__result", "mcp__router__wait", "mcp__router__check",
+      "mcp__router__test", "mcp__router__copy_read", "mcp__router__recap",
+      "mcp__router__fix_write", "mcp__router__fix_step", "mcp__router__fix_tests",
+      "mcp__router__fix_check", "mcp__router__resume_step"
+    ],
+    "deny": [
+      "Read(//**/.env)", "Read(//**/.env.*)",
+      "Edit({{PROJECT_FOLDER_RULE}}/**)",
+      "Read({{COPIES_ROOT_RULE}}/**)",
+      "Edit({{COPIES_ROOT_RULE}}/**)",
+      "mcp__claude_ai_*",
+      "mcp__plugin_*"
+    ]
+  },
+  "sandbox": {
+    "enabled": true,
+    "failIfUnavailable": true,
+    "autoAllowBashIfSandboxed": true,
+    "allowUnsandboxedCommands": false,
+    "filesystem": {"denyWrite": ["{{PROJECT_FOLDER}}", "{{COPIES_ROOT}}"],
+                   "denyRead": ["{{COPIES_ROOT}}"]},
+    "network": {"deniedDomains": [
+      "api.anthropic.com", "anthropic.com", "*.anthropic.com",
+      "claude.ai", "*.claude.ai", "claude.com", "*.claude.com"
+    ]}
+  }
+}

@@ -52,9 +52,10 @@ SKILL_SOURCES = ("jev", "owner", "router")
 CHECK_STATES = ("not_needed", "unchecked", "pending", "passed", "fixed", "failed",
                 "blocked")  # brief 29.1 (decision 17): the doer lacked what it needed; no fix round
 MODES = ("route", "relay", "split", "piece", "plan", "auto",  # brief 33.1 (decision 1): a plan task; brief 34: a run
-         "suggest")  # brief 33.4 (decision 10): one Suggest ideas click
+         "suggest",  # brief 33.4 (decision 10): one Suggest ideas click
+         "fix")  # MCP brief 3 (rows 4 and 7): a night's fix check, a task row of its run; TEXT column, no new version
 # A split (rules v2.18) is never sent to Jev; a piece is labeled like any routed task and names its split in `parent`.
-NOT_ASKED_MODES = ("relay", "split", "plan", "auto", "suggest")  # brief 33.1: Jev is never called on a plan; brief 34: nor on a
+NOT_ASKED_MODES = ("relay", "split", "plan", "auto", "suggest", "fix")  # brief 33.1: Jev is never called on a plan; brief 34: nor on a
 # run; brief 33.4: nor on a suggest
 # `stage` and `reask` are the relay kinds: one `stage` row per stage, a `reask` row when the
 # stage's contract was missed and its agent was asked once more.
@@ -682,7 +683,7 @@ def add_task(conn, task_id, task, source, jev, now=None, files=None, mode="route
         raise ValueError("a run, and only one, starts with its auto record.")
     owner = get_task(conn, parent) if parent is not None else None
     run_step = owner is not None and owner["mode"] == "auto"  # brief 34 (decision 2): a step task of a run
-    if plan_step is not None and (mode not in ("route", "relay") or project is None or (parent is not None and not run_step)
+    if plan_step is not None and (mode not in ("route", "relay", "fix") or project is None or (parent is not None and not run_step)
                                   or not isinstance(plan_step, dict)):
         raise ValueError("a step of a plan is a routed or relay task on its project.")
     if mode in NOT_ASKED_MODES and jev.get("status") != "not_asked":
@@ -706,7 +707,7 @@ def add_task(conn, task_id, task, source, jev, now=None, files=None, mode="route
         if owner is None:
             raise StateError(f"{parent}: no such task, so no piece can name it")
         if run_step:
-            if mode not in ("route", "relay") or plan_step is None:
+            if mode not in ("route", "relay", "fix") or plan_step is None:  # MCP brief 3: a fix check of a step
                 raise ValueError("a run's step is a routed or relay task with its plan step.")
         else:
             if mode not in ("piece", "relay"):
@@ -723,7 +724,7 @@ def add_task(conn, task_id, task, source, jev, now=None, files=None, mode="route
     if web and mode != "route":
         raise ValueError("only a routed task takes --web.")
     if project is not None:  # brief 29 (decision 12): a split on a project, and its pieces, carry the project too
-        if mode not in ("route", "relay", "split", "piece", "plan", "auto", "suggest"):  # brief 33.4: a suggest; brief 33.1: a plan task too; brief 34: a run
+        if mode not in ("route", "relay", "split", "piece", "plan", "auto", "suggest", "fix"):  # brief 33.4: a suggest; brief 33.1: a plan task too; brief 34: a run; MCP 3: a fix
             raise ValueError("only a routed, relay or split task, or a piece, has a project.")
         if not isinstance(project, str) or not PROJECT_NAME.fullmatch(project):
             raise ValueError("a project name is lower case letters, digits and -.")
@@ -914,6 +915,17 @@ def reopen_run(conn, task_id, run=None):
     that continues it."""
     pid, started = run if run is not None else (None, None)
     _move(conn, task_id, ("returned",), "queued", check_note=None, reason_code=None, pid=pid, run_started_at=started)
+
+
+def set_fix_waiting(conn, task_id, note):
+    """MCP brief 3, row 7: a fix check that said FIX waits on the main agent's next fix: `returned`, its doer and
+    checker kept (the re-check is the same checker's), the note saying so."""
+    _move(conn, task_id, ("queued",), "returned", check_note=note, check_state="failed")
+
+
+def reopen_fix(conn, task_id):
+    """MCP brief 3, row 7: a fix check that waited on the main agent (`returned`) is re-checked: queued again."""
+    _move(conn, task_id, ("returned",), "queued", check_note=None, reason_code=None, check_state="pending")
 
 
 def set_plan(conn, task_id, record):

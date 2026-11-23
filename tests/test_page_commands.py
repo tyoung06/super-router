@@ -257,3 +257,97 @@ def test_the_real_parser_reads_project_new_with_the_notes_byte_for_byte(status, 
     args = cli._parser(None, quiet=True).parse_args(rest)
     assert (args.command, args.words, args.json, args.dry_run, notes_seen, problem) == (
         "project", ["new", "seed-trays"], True, False, notes, None)
+
+
+# ---------- MCP brief 1, row 1: the builder takes its source ----------
+
+STEP_ID = f"{TID}:2"
+SOURCED = {  # every kind of request whose command carries the builder's own --source
+    "route": {"action": "send", "team": "route", "text": TEXT, "project": "herb-garden"},
+    "relay": {"action": "send", "team": "research-build", "text": TEXT, "project": "herb-garden"},
+    "step": {"action": "send", "team": "research-build", "text": TEXT, "project": "herb-garden", "step": STEP_ID},
+    "split": {"action": "send", "team": "split", "text": TEXT},
+    "plan": {"action": "send", "team": "plan", "text": TEXT, "project": "herb-garden"},
+    "floor": {"action": "floor", "text": TEXT, "skill": "code", "answers": TID},
+    "plan_answer": {"action": "plan_answer", "task_id": TID, "best_guess": True},
+    "auto_on": {"action": "auto_on", "name": "herb-garden"},
+    "stop_here": {"action": "plan_stop_here", "step": STEP_ID, "to": "on"},
+    "connectors_remove": {"action": "connectors_remove", "name": "seed-shop"},
+}
+UNSOURCED = {  # ...and commands that carry none
+    "check": {"action": "check"},
+    "cancel": {"action": "cancel", "task_id": TID},
+    "land": {"action": "land", "task_id": TID},
+    "discard": {"action": "discard", "task_id": TID},
+    "pick": {"action": "pick", "task_id": TID, "choice": "a"},
+    "ideas_add": {"action": "ideas_add", "name": "herb-garden", "text": "a herb spiral", "source": TID},
+}
+
+
+@pytest.mark.parametrize("name", sorted({**SOURCED, **UNSOURCED}))
+def test_the_default_source_is_ui_and_every_command_is_as_it_was(status, name):
+    request = {**SOURCED, **UNSOURCED}[name]
+    plain, named = pc.build(request, status), pc.build(request, status, source="ui")
+    assert plain == named and plain.args == named.args and plain.added == named.added
+    assert ("--source", "ui") in list(zip(plain.args, plain.args[1:])) or name in UNSOURCED
+
+
+@pytest.mark.parametrize("name", sorted(SOURCED))
+def test_source_mcp_goes_exactly_where_source_ui_was_and_nowhere_else(status, name):
+    ui, mcp = pc.build(SOURCED[name], status), pc.build(SOURCED[name], status, source="mcp")
+    differ = [i for i, (a, b) in enumerate(zip(ui.args, mcp.args)) if a != b]
+    assert len(ui.args) == len(mcp.args) and len(differ) == 1
+    at = differ[0]
+    assert (ui.args[at - 1], ui.args[at], mcp.args[at]) == ("--source", "ui", "mcp")
+    assert mcp.added == ui.added and at in mcp.added and at - 1 in mcp.added
+    assert "--source mcp" in mcp.display() and "--source" not in mcp.copy().split(" -- ")[0]
+    rest, _slots = cli._take_slot_flags(list(mcp.args))
+    read = cli._parser(None, quiet=True).parse_args(rest)  # what the server would run is what `sr` reads
+    assert read.command == mcp.args[0] and read.source == "mcp"
+
+
+@pytest.mark.parametrize("name", sorted(UNSOURCED))
+def test_a_command_with_no_source_is_the_same_from_either(status, name):
+    assert pc.build(UNSOURCED[name], status, source="mcp").args == pc.build(UNSOURCED[name], status).args
+
+
+def test_typed_words_that_spell_a_source_are_never_touched(status):
+    typed = "run it with --source ui please"
+    for request in ({"action": "send", "team": "route", "text": typed},
+                    {"action": "send", "team": "route", "text": "--source"},
+                    {"action": "send", "team": "route", "text": "ui"}):
+        ui, mcp = pc.build(request, status), pc.build(request, status, source="mcp")
+        assert mcp.args[-1] == ui.args[-1] == request["text"]          # the text, byte for byte
+        assert list(mcp.args[:4]) == ["route", "--json", "--source", "mcp"]
+    idea = pc.build(UNSOURCED["ideas_add"], status, source="mcp")       # an idea's card is a `--source <task>` of its own
+    assert idea.args[idea.args.index("--source") + 1] == TID
+
+
+@pytest.mark.parametrize("word", ["cli", "page", "MCP", "", None, 1, "ui "])
+def test_a_source_that_is_not_ui_or_mcp_is_refused(status, word):
+    with pytest.raises(pc.Refused) as e:
+        pc.build(SOURCED["route"], status, source=word)
+    assert "ui or mcp" in str(e.value)
+
+
+def test_a_secrets_value_still_rides_on_stdin_whatever_the_source(status):
+    request = {"action": "project_secret_set", "name": "herb-garden", "key": "SEED_KEY", "value": "v" * 12}
+    ui, mcp = pc.build(request, status), pc.build(request, status, source="mcp")
+    assert mcp.stdin == ui.stdin and mcp.args == ui.args and "v" * 12 not in repr(mcp)
+
+
+def test_land_up_to_before_step_k_from_the_page():
+    """MCP brief 3, row 12: the run card's ⋯ item builds `sr land <id> --before-step <k>` (k from 2); a k of 1, a
+    bool, with anyway, or on another action is refused; the night's numbers and a /usage reading are chat's alone."""
+    from router import page_commands as pc
+    status = {"x": 1}
+    task = "sr-20261117-230000-a001"
+    assert pc.build({"action": "land", "task_id": task, "before_step": 3}, status).args == (
+        "land", "--json", task, "--before-step", "3")
+    for bad in ({"before_step": 1}, {"before_step": True}, {"before_step": "3"}, {"before_step": 3, "anyway": True}):
+        with pytest.raises(pc.Refused):
+            pc.build({"action": "land", "task_id": task, **bad}, status)
+    with pytest.raises(pc.Refused):
+        pc.build({"action": "discard", "task_id": task, "before_step": 3}, status)
+    with pytest.raises(pc.Refused):
+        pc.build({"action": "land", "task_id": task, "usage": "41%"}, status)

@@ -262,6 +262,8 @@
   "done": 1,
   "total": 3,
   "hash": "2624a0b86ff73695bc95201d92439ed76dc984270e19e47303d9edba5dc0c35f",
+  "text": null,
+  "text_why": "the plan isn't waiting for approval",
   "coverage": null,
   "spec_hash": null,
   "spec_changed": false,

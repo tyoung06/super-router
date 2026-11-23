@@ -373,6 +373,21 @@ def files_at(task_id, name="base"):
     return [(e.path, e.size) for e in gitops.tree(git_args, f"refs/sr/{name}") if e.kind == "blob"]
 
 
+LINK_MODE = "120000"
+
+
+def contents_at(task_id, name):
+    """MCP brief 3, rows 6 and 7: {path: bytes} of every file snapshot `name` holds, a link as None-free marker
+    `LINK_MODE` (str), read from the router's history (never the copy's folder), for the tier reader."""
+    git_args = [*_HISTORY_CONFIG, "--git-dir", history_of(task_id)]
+    entries = [e for e in gitops.tree(git_args, f"refs/sr/{name}") if e.kind == "blob"]
+    found = {}
+    with gitops.Blobs(git_args, extra=_HISTORY_ENV) as blobs:
+        for e in entries:
+            found[e.path] = LINK_MODE if e.mode == LINK_MODE else blobs.read(e.sha)
+    return found
+
+
 def put_back(task_id, path, name="base"):
     """Brief 33.1 (decision 13): make `path` in the copy what snapshot `name` holds (its bytes, or absent), when it
     differs; a link there is removed, never followed. True when it was changed back."""
@@ -503,6 +518,56 @@ def change(task_id, name, since="base"):
     diff = os.fsdecode(_h(task_id, ["diff", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-color",
                                     f"refs/sr/{since}", commit]).stdout)
     return Change(changed, diff, _problem(task_id, changed, found))
+
+
+def _counts(task_id, since, target, extra=None):
+    """[{path, status, plus, minus}] of `target` (a ref or a tree id) against snapshot `since`, by path; reads only."""
+    flags = ["diff", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-color", "-z"]
+    run = (lambda args: gitops.run([*_HISTORY_CONFIG, "--git-dir", history_of(task_id), "--work-tree", folder_of(task_id),
+                                    *args], extra={**_HISTORY_ENV, **extra}).stdout) if extra else \
+        (lambda args: _h(task_id, args).stdout)
+    counts = {}
+    for record in run([*flags, "--numstat", f"refs/sr/{since}", target]).split(b"\0"):
+        if record:
+            plus, minus, path = record.split(b"\t", 2)
+            counts[os.fsdecode(path)] = (None if plus == b"-" else int(plus), None if minus == b"-" else int(minus))
+    raw = run([*flags, "--name-status", f"refs/sr/{since}", target]).split(b"\0")
+    changed = []
+    for i in range(0, len(raw) - 1, 2):
+        letter, path = raw[i].decode()[:1], os.fsdecode(raw[i + 1])
+        plus, minus = counts.get(path, (None, None))
+        changed.append({"path": path, "status": _STATUS.get(letter, "changed"), "plus": plus, "minus": minus})
+    return sorted(changed, key=lambda c: c["path"])
+
+
+def between(task_id, since, name):
+    """MCP brief 2, row 1: the files snapshot `name` changed against snapshot `since`, with their line counts, read
+    from the history alone: no snapshot is taken and nothing in the copy or its refs changes."""
+    return _counts(task_id, since, f"refs/sr/{name}")
+
+
+def as_it_stands(task_id, since="base"):
+    """MCP brief 2, row 1: the copy as it stands now against snapshot `since`, read the way `snapshot` would record it
+    (the same ignore rules) but through a throwaway index: no ref moves, the history's own index is untouched, and the
+    copy isn't written. The tree it writes is an unreferenced object in the history, nothing more."""
+    import tempfile
+    index = history_of(task_id) / "index"
+    with tempfile.TemporaryDirectory(prefix="sr-asit-") as tmp:
+        scratch = Path(tmp) / "index"
+        if index.exists():
+            shutil.copy2(index, scratch)
+        extra = {"GIT_INDEX_FILE": str(scratch)}
+        h = lambda args, **kw: gitops.run([*_HISTORY_CONFIG, "--git-dir", history_of(task_id), "--work-tree",  # noqa: E731
+                                           folder_of(task_id), *args], extra={**_HISTORY_ENV, **extra}, **kw)
+        if _rules_args(task_id):
+            h(["add", "--update", "--", "."])
+            raw = h(["ls-files", "-z", "--others", *_rules_args(task_id)]).stdout
+            if raw.strip(b"\0"):
+                h(["--literal-pathspecs", "add", "--force", "--pathspec-from-file=-", "--pathspec-file-nul"], input=raw)
+        else:
+            h(["add", "--all", "--force", "--", "."])
+        tree = os.fsdecode(h(["write-tree"]).stdout).strip()
+        return _counts(task_id, since, tree, extra=extra)
 
 
 def diff_text(task_id, name, since="base"):

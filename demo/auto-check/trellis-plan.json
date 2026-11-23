@@ -7,7 +7,7 @@
  "outcome": null,
  "reason_code": null,
  "exit": 0,
- "message": "Auto runs step 3 of plan #65, 20 calls at most.\nSteps' builds: commands on once Claude's commands check passes (it runs itself before the first step's build).\nA step already started finishes, so the run can pass its budget by up to one step's calls.",
+ "message": "Auto runs step 3 of plan #65, 20 calls at most.\nSteps' builds: commands on once Claude's commands check passes (it runs itself before the first step's build).\nA step already started finishes, so the run can pass its budget by up to one step's calls.\nSuggested for a night: budget 20, allowance 2 calls, about 1 fix attempt, 2 fix attempts a step, tiers up to 3.",
  "auto": {
   "plan": {
    "task_id": "sr-20261019-112718-0046",
@@ -30,6 +30,15 @@
   "words": "Auto runs step 3 of plan #65, 20 calls at most.",
   "spec_changed": false,
   "spec_line": null,
+  "suggested": {
+   "budget": 20,
+   "allowance": 2,
+   "attempts": 2,
+   "tiers": 3
+  },
+  "allowance_words": "2 calls, about 1 fix attempt",
+  "night": null,
+  "evening": null,
   "commands": "commands on once Claude's commands check passes (it runs itself before the first step's build)"
  }
 }

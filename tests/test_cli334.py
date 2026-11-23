@@ -50,4 +50,5 @@ def test_the_hook_is_refused_on_the_real_log_through_main(monkeypatch, capsys):
 
 def test_status_serves_the_limits(world):
     code, out, err = world.run("status", "--json")
-    assert code == 0 and json.loads(out)["limits"] == {"idea_max": 2000, "ideas_max": 50}
+    assert code == 0 and json.loads(out)["limits"] == {"idea_max": 2000, "ideas_max": 50, "plan_steps_max": 24,
+                                                                "plan_steps_max_problem": None}

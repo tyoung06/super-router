@@ -52,8 +52,14 @@ NEVER_FILES = frozenset({"NOTES.md", "SUPER-ROUTER-HANDOFF.md", "SUPER-ROUTER.md
                          "tests/test_lift2keys.py",  # lift brief 2: the same, private as lift2keys/
                          "tests/test_lift3keys.py",  # lift brief 3: the same, private as lift3keys/
                          "tests/test_c3keys.py",  # Cleanup 3: the same, private as c3keys/
+                         "tests/test_j0keys.py", "tests/test_j0_phase0.py",  # MCP brief 0: the same, private as j0keys/
+                         "tests/test_j1keys.py",  # MCP brief 1: the same, private as j1keys/
+                         "tests/test_j2keys.py",  # MCP brief 2: the same, private as j2keys/
+                         "tests/test_j3keys.py",  # MCP brief 3: the same, private as j3keys/
+                         "tests/test_jckeys.py",  # the MCP cleanup: the same, private as jckeys/
+                         "tests/test_jckeys_live.py",  # the MCP cleanup, row 16: the live harness's tests
                          "config/connectors.local.json"})  # the connector brief: this Mac's connectors, gitignored too
-NEVER_DIRS = ("labeltest/", "memtest/", "connkeys/", "liftkeys/", "lift2keys/", "lift3keys/", "c3keys/", ".claude/", "publish/")  # connkeys/: the connector keys' code  # publish/: the workflow's source, placed in the copy, never copied
+NEVER_DIRS = ("labeltest/", "memtest/", "connkeys/", "liftkeys/", "lift2keys/", "lift3keys/", "c3keys/", "j0keys/", "j1keys/", "j2keys/", "j3keys/", "jckeys/", ".claude/", "publish/")  # connkeys/: the connector keys' code  # publish/: the workflow's source, placed in the copy, never copied
 # Made at each publish, in the copy only: published path -> its source at HEAD.
 MADE = {"docs/RULES.md": "SUPER-ROUTER.md", ".github/workflows/ci.yml": "publish/ci.yml"}
 
@@ -120,6 +126,10 @@ def is_binary(data):
 
 
 # ---------- the words ----------
+
+# The MCP rename (23 Nov, the owner's go): the bridge's old codename never goes public, looked for on every publish
+# whatever this Mac's settings say. Spelled in pieces so this file never holds it.
+RETIRED_NAMES = ("JAR" + "VIS",)
 
 @dataclasses.dataclass(frozen=True)
 class Words:
@@ -240,6 +250,8 @@ def _patterns(words):
     private = words.private_remote.split("/")[-1]
     if len(private) >= MIN_WORD:
         literal("the private repo's name", private)
+    for name in RETIRED_NAMES:
+        found.append(("a retired name", _word(name), (), True))
     for word in words.forbidden:
         if len(word.strip()) >= MIN_WORD:
             literal("a publish_forbidden word", word.strip())

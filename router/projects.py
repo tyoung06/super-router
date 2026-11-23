@@ -22,7 +22,7 @@ from router import safety, settings
 
 REGISTRY_PATH = safety.REPO_ROOT / "config" / "projects.json"   # gitignored: the owner's machine's paths
 REGISTRY_NAME = "config/projects.json"
-NAME = re.compile(r"[a-z0-9-]+")
+NAME = re.compile(r"[a-z0-9][a-z0-9-]*")  # MCP cleanup, row 10 (f): never a leading dash
 HANDOFF = "HANDOFF.md"
 START = "<!-- sr:start -->"
 END = "<!-- sr:end -->"
@@ -110,7 +110,7 @@ def _never_register():
 
 def check_name(name):
     if not isinstance(name, str) or not NAME.fullmatch(name):
-        raise BadName("a project name is lower case letters, digits and - only")
+        raise BadName("a project name is lower case letters, digits and - only, starting with a letter or digit")
 
 
 def add(name, folder, *, path=None):

@@ -99,6 +99,16 @@ def _no_real_subprocesses(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _remote_control_on(monkeypatch, tmp_path):
+    """MCP cleanup, row 4: no test reads the owner's own Claude Code settings. The evening check's Remote Control
+    line reads this file, which says it connects at start; a test of the line points it elsewhere."""
+    from router import evening
+    path = tmp_path / "claude-user-settings.json"
+    path.write_text('{"remoteControlAtStartup": true}\n')
+    monkeypatch.setattr(evening, "SETTINGS", path)
+
+
+@pytest.fixture(autouse=True)
 def _no_real_http(monkeypatch):
     """Block every real HTTP call made through requests (the webhook), at the adapter every
     request passes through. Tests pass a fake `post`."""
@@ -135,6 +145,54 @@ def _codex_probe_passed(monkeypatch):
     the pass is on record; the tests of the gate itself build their own (router/probes.py, chatgpt_gate)."""
     from router import __main__ as cli
     monkeypatch.setattr(cli, "_codex_gate", lambda config, out, model: (lambda: (True, None)))
+
+
+@pytest.fixture(autouse=True)
+def _no_real_keychain(monkeypatch, tmp_path):
+    """MCP brief 0, row 3: no test reaches the real keychain or the router's own journal of its throwaway items. The
+    keychain check's `security` is a dict in memory (tests/helpers.py), its journal a temp file; a test of the check
+    itself hands the helper its own."""
+    from router import canaries
+    from tests.helpers import FakeSecurity
+    monkeypatch.setattr(canaries, "SECURITY_RUN", FakeSecurity())
+    monkeypatch.setattr(canaries, "KEYCHAIN_JOURNAL", tmp_path / "keychain-journal.txt")
+
+
+class FakeCaffeinate:
+    """MCP brief 3, row 10: `awake`'s caffeinate in every test: each start is recorded (its argv and a fake pid),
+    nothing runs. `kills` holds every pid signalled."""
+
+    def __init__(self):
+        self.started, self.kills = [], []
+
+    def __call__(self, argv, **kw):
+        fake = self
+
+        class Proc:
+            pid = 900000 + len(fake.started)
+
+            def wait(self, timeout=None):
+                return 0
+        proc = Proc()
+        proc.argv = list(argv)
+        self.started.append(proc)
+        return proc
+
+    def kill(self, pid, sig):
+        self.kills.append(pid)
+
+
+@pytest.fixture(autouse=True)
+def caffeinate(monkeypatch):
+    """MCP brief 3, row 10: no test starts a real caffeinate or reads the real pmset; on AC power."""
+    from router import awake
+    fake = FakeCaffeinate()
+    monkeypatch.setattr(awake, "START", fake)
+    monkeypatch.setattr(awake, "KILL", fake.kill)
+    monkeypatch.setattr(awake, "_PROCS", {})
+    monkeypatch.setattr(awake, "BATT", lambda argv, **kw: subprocess.CompletedProcess(
+        argv, 0, "Now drawing from 'AC Power'\n", ""))
+    return fake
 
 
 REAL_POPEN = subprocess.Popen  # build brief 28: taken at import, before `_no_real_subprocesses` swaps it in each test
@@ -188,3 +246,11 @@ def grok_room(monkeypatch):
     pins that). A test of how a Grok check is sent, collected and read raises the limit with this fixture."""
     from router import settings
     monkeypatch.setattr(settings, "grok_prompt_limit", lambda: (50_000, "test"))
+
+
+@pytest.fixture(autouse=True)
+def _mcp_run_root(monkeypatch, tmp_path):
+    """MCP brief 2: the MCP server's own run/mcp/ (the ledger, the outbox copies) under the test's temp folder, so no
+    test writes the worktree's real ledger."""
+    from router import mcp_server
+    monkeypatch.setattr(mcp_server, "RUN_ROOT", tmp_path / "mcp-run-root")

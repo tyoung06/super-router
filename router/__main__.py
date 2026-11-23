@@ -8,6 +8,7 @@ Exit codes: 0 OK (for route: the result was printed, or the task was sent withou
 """
 import argparse
 import contextlib
+import copy as _copy
 import dataclasses
 import functools
 import json
@@ -30,8 +31,9 @@ import requests
 from dotenv import dotenv_values
 
 from router import availability, cardline, chatgpt_worker, checking, claude_probe, claude_worker, codex_probe, context, cursor_probe, cursor_worker, drop, fallback, copies, filecalls, filemode, files_probe, fromblock, gitops, grok, ideas, ids, inbox, jev, jsonview, landing, locks, log, media, memory, memory_auto, memory_server, online, page, plan_limit, plansection, presets, probes, projgit, projects, receipt, relay, resume, rounds, routing, runs, safety, search, settings, split, state, status, suggest, takeover, teams, testrun, web_files_probe, whatnow
-from router import auto, callrun, codex_build_probe, codex_judge_probe, commandlog, commands_probe, connectors, subagents_probe, instructions, pages_probe, playbooks, roles, sandbox_settings, connread, fileview, intake, models, nextsteps, notes, projnotes, projrun, projsecrets, projspec, projtest, splitview, toolplan, versusfiles
+from router import auto, awake, callrun, codex_build_probe, codex_judge_probe, commandlog, commands_probe, connectors, subagents_probe, instructions, pages_probe, playbooks, roles, sandbox_settings, connread, fileview, intake, models, nextsteps, notes, projnotes, projrun, projsecrets, projspec, projtest, splitview, toolplan, versusfiles
 from router import spec as spec_mod  # noqa: E402 (brief 33.2): the project's SPEC.md
+from router import canaries as canaries_mod, evening as evening_mod, night as night_mod  # noqa: E402 (MCP brief 3)
 from router.roster import RosterError, load_roster
 
 presets_mod = presets  # the module, inside functions whose `presets` parameter is the loaded file
@@ -865,7 +867,8 @@ def cmd_route(task, *, conn, config, roster, environ, settings_paths, label, pos
 
 # ---------- Auto (build brief 34, rules 2.48's Auto section): the run ----------
 
-AUTO_USAGE = "sr auto <project> --on [--dry-run] | --off | --status"
+AUTO_USAGE = ("sr auto <project> --on [--dry-run [--evening]] [--budget <n> --allowance <n> --attempts <n> "
+              "--tiers <n> [--usage -- '<words>']] | --off | --status")
 
 
 def _run_passed(conn, run_id):
@@ -882,6 +885,9 @@ def _auto_file_mode(conn, task_id, run_id, start, agent, out):
     k = (log.plan_step_of(log.get_task(conn, task_id)) or {}).get("step")
     if agent in filecalls.COPY_AGENTS and copy.get("mode") == "on":  # lift brief 2, row 5: ChatGPT and Cursor too
         found = {**filecalls.piece_record(run_id, k, copy), "start": start, "run": run_id}
+        over = ((night_mod.of(log.auto_of(run)) or {}).get("overrides") or {}).get("tests")
+        if over:  # MCP brief 3, row 6: the run's test command tonight, on this step's record (filecalls.test_words)
+            found["test_words"] = list(over)
         out(f"Files: step {k} builds in run #{run['n']}'s copy from its snapshot {start}; the run lands the whole change "
             "once.")
     else:
@@ -915,16 +921,53 @@ def _auto_note(conn, run_id, note):
 def cmd_auto(words, *, conn, config, roster, loaded, environ, settings_paths, label, post, worker, chatgpt=None,
              codex_login=None, cursor=None, cursor_ready=None, fetch=None, close=None, sleep=None, clock=None,
              claude_ready=None, hindsight=None, available=None, chatgpt_ready=None, files_ready=None, on=False, off=False,
-             status=False, dry_run=False, source="cli", out=print):
+             status=False, dry_run=False, source="cli", out=print, night_flags=None, usage=False, text=None,
+             evening=False, night_tool=None, path=None, offset=0, step=None, expect=None, delete=False, field=None,
+             resume_k=None):
     """`sr auto <project> --on [--dry-run] | --off | --status` (brief 34). `--on` starts a run on the project's current
     plan from its first open step, or goes on from where a stopped run stopped (decision 4), after every refusal of decision
     1 (`auto_refused`, nothing written); `--dry-run` says what the run would cover and writes nothing; `--off` stops a
     running run after the step in progress; `--status` prints the run. The run goes step to step in this process until a
     stop (decision 5)."""
     words = list(words or [])
-    if len(words) != 1 or sum(1 for x in (on, off, status) if x) != 1 or (dry_run and not on):
+    if night_tool is not None:  # MCP brief 3, row 6: the Commander's tools, none with --on, --off or --status
+        if len(words) != 1 or on or off or status or dry_run or usage or any(v is not None for v in (night_flags or {}).values()):
+            receipt.mark(out, code="usage", command=True)
+            out(f"Refused: {NIGHT_TOOL_USAGE}. Nothing was changed.")
+            return 2
+        if night_tool not in ("fix_check", "resume_step"):
+            return _night_tool(conn, words[0], night_tool, path=path, offset=offset, step=step, expect=expect,
+                               delete=delete, field=field, text=text, secrets=_secrets(config), out=out)
+        deps = SimpleNamespace(config=config, post=post, worker=worker, chatgpt=chatgpt, codex_login=codex_login,
+                               codex_ok=None, cursor=cursor, cursor_ready=cursor_ready, cursor_ok=None, fetch=fetch,
+                               close=close, sleep=sleep, clock=clock, wait=True, presets=loaded,
+                               live=roster.live if roster is not None else {}, claude_ready=claude_ready,
+                               hindsight=hindsight, chatgpt_ready=chatgpt_ready, available=available, roster=roster)
+        go_on = functools.partial(_night_go_on, deps=deps, environ=environ, settings_paths=settings_paths, label=label,
+                                  source=source, files_ready=files_ready)
+        if night_tool == "fix_check":
+            if step is None or text is None or path is not None or expect is not None or delete or field is not None:
+                receipt.mark(out, code="usage", command=True)
+                out(f"Refused: sr auto <project> --fix-check --step <k> -- '<reason>'. Nothing was changed.")
+                return 2
+            return _night_fix_check(conn, words[0], step, text, deps, _secrets(config), out, go_on=go_on, source=source)
+        if any(x is not None for x in (step, text, path, expect, field)) or delete:
+            receipt.mark(out, code="usage", command=True)
+            out("Refused: sr auto <project> --resume-step <k>. Nothing was changed.")
+            return 2
+        return _night_resume_step(conn, words[0], resume_k, deps, _secrets(config), out, go_on=go_on)
+    flags_given = any(v is not None for v in (night_flags or {}).values())
+    if (len(words) != 1 or sum(1 for x in (on, off, status) if x) != 1 or (dry_run and not on)
+            or (evening and not dry_run) or ((flags_given or usage) and not on) or (usage and text is None)
+            or (text is not None and not usage)):
         receipt.mark(out, code="usage", command=True)
         out(f"Refused: {AUTO_USAGE}. Nothing was logged or sent.")
+        return 2
+    try:  # MCP brief 3, row 4: the night's numbers, all or none, checked before anything is read or written
+        flags = night_mod.numbers(night_flags or {}, usage=text if usage else None, secrets=_secrets(config))
+    except night_mod.NightError as e:
+        receipt.mark(out, code=e.code, command=True)
+        out(f"Refused: {safety.one_line(e)}. Nothing was logged or sent.")
         return 2
     name = words[0]
     if status:
@@ -972,21 +1015,46 @@ def cmd_auto(words, *, conn, config, roster, loaded, environ, settings_paths, la
         record["passed_marks"] = sorted(set(record.get("passed_marks") or []) | {k0})  # at is passed, whatever stopped it
     try:
         hook = auto.hook_budget(environ, DB_PATH, root=ROOT, is_real_log=plan_limit.is_real_log)
+        _auto_hooks(environ)  # MCP brief 3 (section 10): the live check's two hooks, refused on the real log
     except auto.AutoError as e:
         receipt.mark(out, code=e.code, command=True)
         out(f"Refused: {safety.one_line(e)} Nothing was logged or sent.")
         return 2
+    covered_n = len(steps) - k0 + 1 if k0 is not None else 0  # MCP brief 3, row 4: the router's own suggestions
+    suggested = night_mod.suggestions(record.get("budget") or 0, covered_n)
+    if flags is not None:  # the owner's numbers: his budget over budget_for's, and the night record
+        record["budget"] = flags["budget"]
+        old_night = night_mod.of(record)
+        record["night"] = (night_mod.renewed(old_night, flags, suggested) if old_night is not None
+                           else night_mod.new_night(flags, suggested))
     record["hook"] = hook is not None  # read at every --on; a hook from an earlier --on never carries over
     if hook is not None:
         record["budget"] = hook
+    if flags is not None and not dry_run:  # answer 3: what is certain to stop the night refuses the --on
+        found = _evening(conn, name, plan_row, record, k0, deps, reuse=True)
+        record["night"]["warnings"] = list(found["warnings"])  # row 9: the recap's "left open"
+        if found["refusals"]:
+            receipt.mark(out, code=auto.REFUSED, command=True)
+            out(f"Refused: Auto can't start the night on {name}: {safety.one_line(found['refusals'][0]['words'])}. "
+                "Nothing was logged or sent.")
+            return 2
     if dry_run:
         doc = auto.dry_run_view(plan_row, record, plan_record, used=record.get("used") or 0, spec_changed=spec_changed)
+        doc["suggested"] = suggested  # MCP brief 3, row 4: beside the numbers the owner says
+        doc["allowance_words"] = night_mod.allowance_words(suggested["allowance"])
+        doc["night"] = night_mod.of(record)
+        doc["evening"] = _evening(conn, name, plan_row, record, k0, deps) if evening else None
         doc["commands"] = _auto_commands_words()  # lift brief 1, row 4 (Q4): the confirm says so; no probe runs here
         if spec_changed:
             out(auto.SPEC_ON_LINE)
         out(doc["words"])
         out(f"Steps' builds: {doc['commands']}.")
         out(doc["overrun"])
+        out(f"Suggested for a night: budget {suggested['budget']}, allowance {doc['allowance_words']}, "
+            f"{suggested['attempts']} fix attempts a step, tiers up to {suggested['tiers']}.")
+        for line in ([f"Evening refuses: {r['words']}" for r in doc["evening"]["refusals"]]
+                     + [f"Evening warns: {w}" for w in doc["evening"]["warnings"]] if doc["evening"] else []):
+            out(safety.one_line(line))
         receipt.attach(out, always=True, auto=doc)
         return 0
     secrets = _secrets(config)
@@ -1022,6 +1090,533 @@ def cmd_auto(words, *, conn, config, roster, loaded, environ, settings_paths, la
         out(f"{run_id}: Auto goes on on {name}: {auto.dry_run_view(plan_row, record, plan_record, used=record.get('used') or 0)['words']}")
     return _auto_run(conn, run_id, deps, secrets, out, environ=environ, settings_paths=settings_paths, label=label,
                      source=source, files_ready=files_ready)
+
+
+NIGHT_TOOL_FLAGS = ("copy_read", "fix_write", "fix_step", "fix_tests", "fix_check")  # resume_step: an int flag
+NIGHT_TOOL_USAGE = ("sr auto <project> --copy-read [--path <rel>] [--offset <n>] | --fix-write --step <k> --path <rel> "
+                    "--expect <sha256|none> [--delete] [-- '<text>'] | --fix-step --step <k> --field text|done_when -- "
+                    "'<words>' | --fix-tests -- '<words>'")
+COPY_LIST_MOST = 500     # section 3.4: the copy's file list, at most this many, the cut said
+COPY_READ_CHARS = 4000   # a file's text, this many characters a call, as `result` gives a job's
+FIX_WRITE_MOST = 200_000  # [my call] one whole file, at most this many characters
+
+
+def _night_refuse(out, code, words, what="Nothing was changed"):
+    receipt.mark(out, code=code, command=True)
+    out(f"Refused: {safety.one_line(words)}. {what}.")
+    return 2
+
+
+def _copy_path_problem(run_id, rel, *, writing):
+    """Why `rel` can't be read or written in the run's copy, or None (section 3.4's path rule): relative, no `..` part,
+    no link on the way, inside the copy after resolving, not one the copy never holds."""
+    if not isinstance(rel, str) or not rel or rel.startswith("/") or "\x00" in rel or "\\" in rel:
+        return "the path is relative to the copy's top, like tray/needs.py"
+    parts = [x for x in rel.split("/") if x not in ("", ".")]
+    if not parts or ".." in parts:
+        return "the path stays inside the copy (no .. part)"
+    if copies.excluded(rel):
+        return f"the copy never holds {copies.excluded(rel)}"
+    root = copies.folder_of(run_id)
+    here = root
+    for i, part in enumerate(parts):
+        here = here / part
+        if here.is_symlink():
+            return f"{'/'.join(parts[:i + 1])} is a link"
+        if i < len(parts) - 1 and here.exists() and not here.is_dir():
+            return f"{'/'.join(parts[:i + 1])} is a file, not a folder"
+    try:
+        if not here.resolve().is_relative_to(root.resolve()):
+            return "the path leaves the copy"
+    except OSError:
+        return "the path could not be read"
+    if here.exists() and not here.is_file():
+        return f"{rel} is not a plain file"
+    return None
+
+
+def _sha_of(path):
+    import hashlib
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _night_copy_read(conn, name, path, offset, secrets, out):
+    """Section 3.4, `--copy-read`: writes nothing. No path: the copy's files (path, size, SHA-256), at most 500, the cut
+    said; a path: 4,000 characters of the file from `offset`, its SHA-256 and size. Through the redactor."""
+    run = _auto_run_row(conn, name)
+    if run is None or not copies.exists(run["task_id"]):
+        return _night_refuse(out, "wrong_state", f"{name} has no run with a copy", "Nothing was read")
+    run_id = run["task_id"]
+    root = copies.folder_of(run_id)
+    if path is None:
+        files, total = [], 0
+        for top, dirs, names in os.walk(root):
+            dirs[:] = sorted(d for d in dirs if not copies.excluded(os.path.relpath(os.path.join(top, d), root))
+                             and not os.path.islink(os.path.join(top, d)))
+            for n in sorted(names):
+                full = Path(top) / n
+                rel = full.relative_to(root).as_posix()
+                if copies.excluded(rel):
+                    continue
+                total += 1
+                if len(files) >= COPY_LIST_MOST:
+                    continue
+                if full.is_symlink():
+                    files.append({"path": safety.redact(rel, secrets), "link": True})
+                else:
+                    files.append({"path": safety.redact(rel, secrets), "size": full.stat().st_size, "sha256": _sha_of(full)})
+        cut = total - len(files)
+        receipt.attach(out, copy={"run": run_id, "n": run["n"], "files": files, "total": total, "cut": cut})
+        out(f"Run #{run['n']}'s copy: {total} file{'' if total == 1 else 's'}" + (f", the first {len(files)} listed" if cut else "") + ".")
+        for f in files:
+            out(f"  {f['path']}" + ("  (a link)" if f.get("link") else f"  {f['size']} bytes  {f['sha256'][:12]}"))
+        return 0
+    problem = _copy_path_problem(run_id, path, writing=False)
+    if problem:
+        return _night_refuse(out, "bad_path", problem, "Nothing was read")
+    full = root / path
+    if not full.is_file():
+        return _night_refuse(out, "bad_path", f"no file {path} in run #{run['n']}'s copy", "Nothing was read")
+    if offset is None or offset < 0:
+        return _night_refuse(out, "usage", "--offset is 0 or more", "Nothing was read")
+    data = full.read_bytes()
+    text = data.decode("utf-8", errors="replace")
+    piece = safety.redact(text[offset:offset + COPY_READ_CHARS], secrets)
+    more = offset + COPY_READ_CHARS < len(text)
+    receipt.attach(out, copy={"run": run_id, "n": run["n"], "path": path, "sha256": _sha_of(full), "size": len(data),
+                              "chars": len(text), "offset": offset, "text": piece,
+                              "next_offset": offset + COPY_READ_CHARS if more else None})
+    out(f"{path} in run #{run['n']}'s copy: {len(data)} bytes, SHA-256 {_sha_of(full)}; characters {offset} to "
+        f"{min(offset + COPY_READ_CHARS, len(text))} of {len(text)}:")
+    out(piece)
+    return 0
+
+
+def _night_test_words(run_record, name):
+    """The run's test command tonight: the night's override, else the project's."""
+    over = ((night_mod.of(run_record) or {}).get("overrides") or {}).get("tests")
+    return list(over) if over else (projects.tests_of(name) or [])
+
+
+def _night_reading(run_id, record, name, entry, step, plan_record):
+    """The attempt's tier so far: the copy now against its `fix-<k>-<a>-before` snapshot, and the overrides."""
+    from router import tiers as tiers_mod
+    now = f"fix-{entry['step']}-{entry['attempt']}-now"
+    copies.snapshot(run_id, now)
+    before = copies.contents_at(run_id, entry["snapshot"])
+    after = copies.contents_at(run_id, now)
+    link = lambda found: {p: (tiers_mod.LINK if v == copies.LINK_MODE else v) for p, v in found.items()}  # noqa: E731
+    night = night_mod.of(record)
+    return tiers_mod.read(link(before), link(after), (entry.get("overrides") or {}).get("before"),
+                          _copy.deepcopy(night.get("overrides")), test_words=_night_test_words(record, name),
+                          plan_record=plan_record, step=step)
+
+
+def _night_tool(conn, name, tool, *, path, offset, step, expect, delete, field, text, secrets, out):
+    """MCP brief 3, row 6 (section 3.4): the Commander's tools on the project's run, each behind the doors' guards,
+    under the run's hold. `copy_read` reads; `fix_write`, `fix_step` and `fix_tests` change the run's copy or its night
+    overrides only, after the attempt's first change takes the `fix-<k>-<a>-before` snapshot. A refusal changes nothing."""
+    if tool == "copy_read":
+        if step is not None or expect is not None or delete or field is not None or text is not None:
+            return _night_refuse(out, "usage", NIGHT_TOOL_USAGE)
+        return _night_copy_read(conn, name, path, offset, secrets, out)
+    run = _auto_run_row(conn, name)
+    if run is None:
+        return _night_refuse(out, "other_project", f"{name} has no run")
+    run_id = run["task_id"]
+    with runs.held(conn, run_id) as ok:
+        if not ok:
+            return _night_refuse(out, "wrong_state", f"run #{run['n']} is running in another process")
+        run = log.get_task(conn, run_id)
+        record = log.auto_of(run) or {}
+        stop = record.get("stop") or {}
+        stopped_k = stop.get("step")
+        if tool == "fix_write":
+            if step is None or path is None or expect is None or (delete and text):
+                return _night_refuse(out, "usage", NIGHT_TOOL_USAGE)
+        elif tool == "fix_step":
+            if step is None or field is None or text is None or path is not None or expect is not None or delete:
+                return _night_refuse(out, "usage", NIGHT_TOOL_USAGE)
+        elif tool == "fix_tests":
+            if text is None or step is not None or path is not None or expect is not None or delete or field is not None:
+                return _night_refuse(out, "usage", NIGHT_TOOL_USAGE)
+        # fix_step names the step whose words change (the stopped one or a later open one); its attempt is the stopped
+        # step's, as fix_tests' is
+        guard_step = step if tool == "fix_write" else stopped_k
+        refusal = night_mod.door_refusal(run, record, tool, guard_step, project=name, state=auto.run_state(run, record))
+        if refusal:
+            return _night_refuse(out, *refusal)
+        night = record["night"]
+        plan_row = log.get_task(conn, record["plan"])
+        plan_record = plan_mod.record_of(plan_row)
+        from router import tiers as tiers_mod
+        if tool == "fix_write":
+            if tiers_mod.is_tier4_path(path):  # A4: refused at once, and the night closes
+                return _night_close(conn, run_id, record, f"a fix tried to write {path}, which is tier 4", out)
+            problem = _copy_path_problem(run_id, path, writing=True)
+            if problem:
+                return _night_refuse(out, "bad_path", problem)
+            if not delete:
+                text = text if text is not None else ""
+                if len(text) > FIX_WRITE_MOST:
+                    return _night_refuse(out, "too_long", f"a fix writes at most {FIX_WRITE_MOST:,} characters, not {len(text):,}")
+                if "\x00" in text:
+                    return _night_refuse(out, "bad_text", "the text holds a NUL")
+                if safety.key_like(text) is not None or safety.redact(text, secrets) != text:
+                    return _night_close(conn, run_id, record, f"a fix to {path} held a key shape or a .env value", out)
+            target = copies.folder_of(run_id) / path
+            now_sha = _sha_of(target) if target.is_file() else "none"
+            if expect != now_sha:
+                return _night_refuse(out, "stale", f"{path}'s SHA-256 is {now_sha[:16]}…, not the one given: read it again"
+                                     if now_sha != "none" else f"{path} isn't in the copy: expect none")
+            if delete and now_sha == "none":
+                return _night_refuse(out, "bad_path", f"no file {path} to delete")
+        elif tool == "fix_step":
+            problem = night_mod.step_line_problem(field, text)
+            steps = plan_mod.steps_of(plan_record)
+            if problem is None and not 1 <= step <= len(steps):
+                problem = f"plan #{plan_row['n']} has no step {step}"
+            if problem is None:
+                entry_k = auto.step_entry(record, step)
+                if step < (stopped_k or 0) or (entry_k or {}).get("state") == "done":
+                    problem = f"step {step} is done: only the stopped step or a later open one changes tonight"
+            if problem:
+                return _night_refuse(out, "bad_step", problem)
+        elif tool == "fix_tests":
+            folder = projects.folder_of(name)
+            try:
+                words = testrun.split_words(text)
+                problem = testrun.check_words(words, folder)
+            except testrun.TestsError as e:
+                words, problem = None, str(e)
+            if problem or not words:
+                return _night_refuse(out, "bad_tests", problem or "the test command is empty")
+        k = stopped_k
+        entry = night_mod.open_attempt(night, k)
+        if entry is None:  # the attempt's first change: the copy as the failed try left it, kept by the router
+            snap = f"fix-{k}-{len(night_mod.attempts_on(night, k)) + 1}-before"
+            copies.snapshot(run_id, snap)
+            entry = night_mod.start_attempt(night, k, snapshot=snap,
+                                            overrides_before=_copy.deepcopy(night.get("overrides") or {"steps": {}, "tests": None}))
+        answer = {}
+        if tool == "fix_write":
+            target = copies.folder_of(run_id) / path
+            if delete:
+                target.unlink()
+                answer = {"path": path, "deleted": True, "sha256": None, "size": 0}
+            else:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(text.encode("utf-8"))
+                answer = {"path": path, "sha256": _sha_of(target), "size": target.stat().st_size}
+        elif tool == "fix_step":
+            night.setdefault("overrides", {"steps": {}, "tests": None}).setdefault("steps", {}).setdefault(str(step), {})[field] = text
+            answer = {"step": step, "field": field, "words": night_mod.step_words(night, plan_record, step)}
+        else:
+            night.setdefault("overrides", {"steps": {}, "tests": None})["tests"] = list(words)
+            answer = {"tests": list(words)}
+        reading = _night_reading(run_id, record, name, entry, k, plan_record)
+        entry.update(tier=reading.tier, why=list(reading.why), files=list(reading.files),
+                     overrides={"before": (entry.get("overrides") or {}).get("before"),
+                                "after": _copy.deepcopy(night.get("overrides"))})
+        with _hold_interrupts():
+            log.set_auto(conn, run_id, record)
+        answer.update(step=k, attempt=entry["attempt"], tier=reading.tier, why=list(reading.why))
+        receipt.mark(out, task_id=run_id)
+        receipt.attach(out, night=answer)
+        out(f"Run #{run['n']}, step {k}, fix attempt {entry['attempt']}: {tool.replace('_', ' ')} done; the tier so far is "
+            f"{reading.tier} ({'; '.join(reading.why) or 'nothing changed'}).")
+        return 0
+
+
+FIX_RESULT = ("The step's change as the run's copy holds it now, from the step's own start: its files, its diff and the "
+              "router's test run are below. Judge the step against its finish line.")  # the checker's result: the router's
+FIX_REASON_MOST = 200
+
+
+def _night_go_on(conn, run_id, *, deps, environ, settings_paths, label, source, files_ready, out):
+    """A door that opened: the run goes on in this process, as `--on` would from here (the loop checks the budget, the
+    marks, the spec and the needs before each step)."""
+    record = auto.cleared(log.auto_of(log.get_task(conn, run_id)) or {})
+    with _hold_interrupts():
+        log.set_auto(conn, run_id, record)
+        log.reopen_run(conn, run_id, run=runs.me())
+        runs.adopt(run_id)
+    return _auto_run(conn, run_id, deps, _secrets(deps.config), out, environ=environ, settings_paths=settings_paths,
+                     label=label, source=source, files_ready=files_ready)
+
+
+def _fix_test_task(run_id, name, record):
+    """A task-like row for the run's tests at a fix check: the run's copy, the run's test command tonight."""
+    found = {"mode": "on", "owner": run_id, "copy": True, "state": "none"}
+    over = ((night_mod.of(record) or {}).get("overrides") or {}).get("tests")
+    if over:
+        found["test_words"] = list(over)
+    return {"task_id": run_id, "project": name, "project_files": json.dumps(found), "mode": "fix"}
+
+
+def _row_dict(row):
+    return {k: row[k] for k in row.keys()}
+
+
+def _night_fix_check(conn, name, k, reason, deps, secrets, out, *, go_on, source):
+    """MCP brief 3, row 7 (section 3.2, door 1): check my fix. The guards; the attempt's change against its before
+    snapshot (none: `no_change`); the tier (above the night's: refused; 4: the night closes); the run's tests first (a
+    failing run comes back with its last 4,000 characters, no call, no attempt used); then the step's own checker, on a
+    fix task of the run (mode `fix`, the reason its text, `main_agent` its doer, no call row of its own), told the step's
+    words, never the reason nor who made the fix, and judging the change since the step's own start snapshot. PASS: the
+    step is done and the run goes on. FIX: the fix task waits on the main agent (`waiting_on: fix`); the next fix_check
+    is the re-check. A failed attempt with none left stops the run `fix_failed`."""
+    if not isinstance(reason, str) or not reason.strip() or "\n" in reason or len(reason) > FIX_REASON_MOST:
+        return _night_refuse(out, "bad_reason", f"the reason is one line of at most {FIX_REASON_MOST} characters")
+    if safety.key_like(reason) is not None or safety.redact(reason, secrets) != reason:
+        return _night_refuse(out, "bad_reason", "the reason holds a key or a value from .env")
+    run = _auto_run_row(conn, name)
+    if run is None:
+        return _night_refuse(out, "other_project", f"{name} has no run")
+    run_id = run["task_id"]
+    with runs.held(conn, run_id) as ok:
+        if not ok:
+            return _night_refuse(out, "wrong_state", f"run #{run['n']} is running in another process")
+        run = log.get_task(conn, run_id)
+        record = log.auto_of(run) or {}
+        refusal = night_mod.door_refusal(run, record, "fix_check", k, project=name, state=auto.run_state(run, record))
+        if refusal:
+            return _night_refuse(out, *refusal)
+        night = record["night"]
+        entry = night_mod.open_attempt(night, k)
+        if entry is None:
+            return _night_refuse(out, "no_change", f"nothing was changed for step {k} since its failed try")
+        plan_row = log.get_task(conn, record["plan"])
+        plan_record = plan_mod.record_of(plan_row)
+        reading = _night_reading(run_id, record, name, entry, k, plan_record)
+        if reading.tier == 0 and entry.get("state") != "waiting":
+            return _night_refuse(out, "no_change", f"the copy and the overrides are as step {k}'s failed try left them")
+        if reading.tier == 4:
+            return _night_close(conn, run_id, record, "; ".join(w for w in reading.why) or "a tier-4 change", out)
+        if reading.tier > int(night.get("tiers") or 0):
+            return _night_refuse(out, "tier_too_high", f"this fix is tier {reading.tier} and tonight's limit is tier "
+                                 f"{night.get('tiers')} ({'; '.join(reading.why)})")
+        entry.update(tier=reading.tier, why=list(reading.why), files=list(reading.files), reason=reason,
+                     overrides={"before": (entry.get("overrides") or {}).get("before"),
+                                "after": _copy.deepcopy(night.get("overrides"))})
+        tests = filecalls.run_tests(conn, _fix_test_task(run_id, name, record), secrets)  # the cheapest yardstick first
+        if tests.get("outcome") in ("failed", "timed_out"):
+            kept = filecalls._read_kept(conn, tests.get("output")) or ""
+            with _hold_interrupts():
+                log.set_auto(conn, run_id, record)
+            receipt.mark(out, task_id=run_id)
+            # always: a door's exit 4 or 5 (FIX, tests failed, a stop) carries its facts too (live check, 21 Nov)
+            receipt.attach(out, always=True, night={"step": k, "attempt": entry["attempt"], "tier": reading.tier, "tests": {
+                "outcome": tests.get("outcome"), "exit": tests.get("exit"), "summary": tests.get("summary"),
+                "tail": safety.redact(kept[-4000:], secrets)}, "verdict": None, "checked": False,
+                "allowance_left": night_mod.left(night), "went_on": False})
+            out(f"Run #{run['n']}, step {k}: the tests failed before any check ({tests.get('summary')}), so no check was "
+                "sent, no call counted and no attempt used.")
+            return 5
+        step_entry = auto.step_entry(record, k)
+        step_row = log.get_task(conn, step_entry["task_id"]) if step_entry.get("task_id") else None
+        if step_row is None or not step_row["checker"]:
+            return _night_refuse(out, "no_checker", f"step {k}'s task has no checker to judge the fix")
+        start = f"step-{k}-{int(step_entry.get('attempt') or 1)}-start"
+        waiting = entry.get("state") == "waiting" and entry.get("task")
+        if waiting:
+            fix_id = entry["task"]
+            log.reopen_fix(conn, fix_id)
+        else:
+            fix_id = ids.new_task_id()
+            log.add_task(conn, fix_id, reason, source, {"status": "not_asked", "tokens": 0}, mode=auto.FIX_MODE,
+                         project=name, parent=run_id, plan_step={"plan": plan_row["task_id"], "step": k})
+            agents = tuple(deps.roster.names) if deps.roster is not None else (step_row["agent"], step_row["checker"])
+            log.set_route(conn, fix_id, agents=(*agents, "main_agent"), agent="main_agent",
+                          route_reason=f"the main agent's fix of step {k}, attempt {entry['attempt']}",
+                          skill=step_row["skill"], checker=step_row["checker"], check_state="pending")
+            entry["task"] = fix_id
+        copy_record = log.project_files_of(run) or {}
+        now_snap = f"fix-{k}-{entry['attempt']}-check"
+        copies.snapshot(run_id, now_snap)
+        change = copies.change(run_id, now_snap, since=start)  # the whole step: the failed try and the fix
+        diff = filecalls._keep_diff(conn, fix_id, change.diff, secrets) if change.diff else None
+        file_record = {**filecalls.piece_record(run_id, k, copy_record), "start": start, "run": run_id,
+                       "changed": change.changed, "diff": diff, "latest": now_snap, "tests": tests}
+        over = (night.get("overrides") or {}).get("tests")
+        if over:
+            file_record["test_words"] = list(over)
+        log.set_project_files(conn, fix_id, file_record)
+        fix_row = log.get_task(conn, fix_id)
+        view = _row_dict(fix_row)
+        view["task"] = night_mod.step_words(night, plan_record, k)["text"] or step_row["task"]  # never the reason
+        calls = log.calls_for(conn, fix_id)
+        if waiting:
+            first = checking.read_check((checking.first_check_row(calls) or {"text": ""})["text"])
+            step_now = checking.Step("recheck", result=FIX_RESULT, reading=first)
+        else:
+            step_now = checking.Step("check", result=FIX_RESULT)
+        searching = _call_search(view, step_now, _ready_once(deps))
+        call_id, kind, agent, prompt, web_search = _plan_call(view, step_now, calls, searching=searching)
+        prompt, ctx, mem = _attach_context(conn, fix_row, agent, prompt, secrets, out, hindsight=deps.hindsight,
+                                           kind=kind)
+        if prompt is None:
+            return _night_refuse(out, "context_refused", "the check's context could not be sent")
+        prompt = filecalls.with_blocks(conn, fix_row, kind, None, agent, prompt, secrets)
+        rounds.keep_prompt(conn, fix_id, call_id, kind, agent, prompt, secrets)
+        with _hold_interrupts():
+            log.set_auto(conn, run_id, record)  # the entry names its fix task before the call
+        SENDERS[agent](conn, fix_row, call_id, kind, prompt, deps, secrets=secrets, out=out, web_search=web_search,
+                       files=(), searching=searching, limited=True, context=ctx, memory=mem)
+        calls = log.calls_for(conn, fix_id)
+        done = next((c for c in reversed(calls) if c["call_id"] == call_id), None)
+        record = log.auto_of(log.get_task(conn, run_id)) or {}
+        night = record["night"]
+        entry = night_mod.open_attempt(night, k) or entry
+        if done is None or done["status"] != "done":
+            with _hold_interrupts():
+                log.set_auto(conn, run_id, record)
+            return _night_refuse(out, "check_failed", f"the check call didn't run: {(done or {}).get('text') or 'no answer'}"
+                                 [:300], "The attempt stays open")
+        night["used"] = int(night.get("used") or 0) + 1
+        entry["calls"] = int(entry.get("calls") or 0) + 1
+        found = (checking.read_recheck(done["text"], checking.read_check(checking.first_check_row(calls)["text"]))
+                 if kind == "recheck" else checking.read_check(done["text"]))
+        verdict = found.verdict
+        entry["verdict"] = verdict
+        went_on = False
+        if verdict == "PASS":
+            outcome = "fixed" if kind == "recheck" else "passed"
+            log.set_done(conn, fix_id, FIX_RESULT, check_state=outcome)
+            entry["state"] = "passed"
+            step_entry = auto.step_entry(record, k)
+            step_entry.update(state="done", task_id=fix_id, outcome=outcome)
+            words = f"Run #{run['n']}, step {k}: the fix {outcome} its check (tier {entry['tier']}); the run goes on."
+        elif verdict == "FIX" and kind == "check":
+            entry["state"] = "waiting"
+            log.set_fix_waiting(conn, fix_id, "the check found musts; the main agent's next fix_check re-checks it")
+            words = f"Run #{run['n']}, step {k}: the check found musts; one more fix, then fix_check again re-checks it."
+        else:
+            entry["state"] = "failed"
+            if log.get_task(conn, fix_id)["status"] in ("queued", "sent"):
+                log.set_done(conn, fix_id, FIX_RESULT, check_state="failed")
+            words = f"Run #{run['n']}, step {k}: fix attempt {entry['attempt']} failed its {kind.replace('recheck', 're-check')}."
+        with _hold_interrupts():
+            log.set_auto(conn, run_id, record)
+        musts = [{"n": i.n, "text": i.text} for i in (getattr(found, "items", ()) or ()) if getattr(i, "tag", None) == "must"]
+        musts += [{"n": i.n, "text": i.text} for i in (getattr(found, "lines", ()) or ()) if getattr(i, "state", None) == "not_fixed"]
+        answer = {"step": k, "attempt": entry["attempt"], "tier": entry["tier"], "task": fix_id, "verdict": verdict,
+                  "kind": kind, "musts": musts, "tests": {"outcome": tests.get("outcome"), "summary": tests.get("summary")},
+                  "allowance_left": night_mod.left(night),
+                  "attempts_left": max(0, int(night.get("attempts") or 0) - night_mod.failed_attempts(night, k)),
+                  "checked": True, "went_on": False}
+        receipt.mark(out, task_id=run_id)
+        out(words)
+        if entry["state"] == "failed" and night_mod.failed_attempts(night, k) >= int(night.get("attempts") or 0):
+            receipt.attach(out, always=True, night=answer)
+            return _auto_stop(conn, run_id, "fix_failed", f"step {k}: the fix failed its check on every attempt",
+                              step=k, out=out)
+        if entry["state"] != "passed":
+            receipt.attach(out, always=True, night=answer)
+            return 4
+        _auto_tick(conn, run_id, plan_row)
+    answer["went_on"] = True
+    receipt.attach(out, always=True, night=answer)
+    return go_on(conn, run_id, out=out)
+
+
+def _night_resume_step(conn, name, k, deps, secrets, out, *, go_on):
+    """MCP brief 3, row 8 (section 3.2, door 2): resume once. The guards (a stuck call, a sub-agent limit or a process
+    that ended; once a step a night), then Resume's own reading of the step (`resume.decide`; a step that ended since is
+    read as it stands); the step is marked in `night.resumed` and the run goes on in this process, where the loop resumes
+    it exactly as `--on` does (`_auto_step_again`). It costs nothing from the allowance; its calls count in the budget."""
+    run = _auto_run_row(conn, name)
+    if run is None:
+        return _night_refuse(out, "other_project", f"{name} has no run")
+    run_id = run["task_id"]
+    with runs.held(conn, run_id) as ok:
+        if not ok:
+            return _night_refuse(out, "wrong_state", f"run #{run['n']} is running in another process")
+        run = log.get_task(conn, run_id)
+        record = log.auto_of(run) or {}
+        refusal = night_mod.door_refusal(run, record, "resume_step", k, project=name, state=auto.run_state(run, record))
+        if refusal:
+            return _night_refuse(out, *refusal)
+        entry = auto.step_entry(record, k)
+        row = log.get_task(conn, entry["task_id"]) if entry.get("task_id") else None
+        if row is None:
+            return _night_refuse(out, "resume_refused", f"step {k} has no task to resume")
+        calls = log.calls_for(conn, row["task_id"])
+        found = jsonview.state_of(conn, row, calls, getattr(deps, "presets", None))
+        preset = presets.for_task(row, getattr(deps, "presets", None))[0] if _mode(row) in log.CHAINED_MODES else None
+        decided = resume.decide(row, calls, live=deps.live, preset=preset)
+        if not decided.ok and found.outcome not in ENDED_OUTCOMES:
+            return _night_refuse(out, "resume_refused", f"Resume refuses step {k}: "
+                                 f"{safety.one_line(decided.reason).rstrip('.')}")
+        record["night"].setdefault("resumed", []).append(k)
+        with _hold_interrupts():
+            log.set_auto(conn, run_id, record)
+        receipt.mark(out, task_id=run_id)
+        receipt.attach(out, always=True, night={"step": k, "resumed": True, "went_on": True,
+                                   "how": "resumed" if decided.ok else "ended since: read as it stands"})
+        out(f"Run #{run['n']}, step {k}: resumed once tonight; the run goes on.")
+    return go_on(conn, run_id, out=out)
+
+
+def _night_close(conn, run_id, record, why, out):
+    """A4: a tier-4 finding refuses with nothing changed and closes the night until the owner's next `--on`."""
+    record["night"]["closed"] = safety.one_line(why)[:200]
+    with _hold_interrupts():
+        log.set_auto(conn, run_id, record)
+    awake.drop(run_id)  # row 10: no door opens on a closed night
+    receipt.mark(out, code="tier_4", command=True)
+    out(f"Refused: {safety.one_line(why)}: tier 4, so nothing was changed and the night is closed until the owner's next "
+        "--on.")
+    return 2
+
+
+EVENING_REUSE_SECONDS = 30 * 60  # [my call] --on reuses the dry run's Test of the same head and command this long
+
+
+def _evening(conn, name, plan_row, record, k0, deps, *, reuse=False):
+    """MCP brief 3, row 4: the evening check's document (router/evening.py) for the steps a run covers from `k0`:
+    the project's tests at its head (the router's sandbox, as `sr project test`; `reuse`: the last kept result of the same
+    head and command from the last 30 minutes, so `--on` right after the dry run doesn't run them again), the steps naming
+    a tier-4 path, the next step's unmet need with the accounts and decisions, and each builder agent's keychain check."""
+    run_folder = DB_PATH.parent / runs.FOLDER_NAME
+    secrets = _secrets(deps.config)
+    record_now, refused, tail = None, None, ""
+    try:
+        folder, words, repo = projtest.check(name, router_root=ROOT)
+        last = projtest.last(name, run_folder=run_folder) if reuse else None
+        fresh = (last is not None and last.get("head") == repo.head and last.get("command") == list(words)
+                 and time.time() - _iso_seconds(last.get("when")) <= EVENING_REUSE_SECONDS)
+        if not fresh:
+            projtest.run(name, run_folder=run_folder, secrets=[*secrets, *projtest.project_secrets(folder)],
+                         router_root=ROOT)
+        record_now = last if fresh else projtest.last(name, run_folder=run_folder)  # the kept one, with its output
+        out_text = projtest.output_of(record_now, run_folder=run_folder, name=name) or ""
+        tail = "\n".join(out_text.splitlines()[-20:])
+    except (projtest.Refused, projtest.Unknown) as e:
+        refused = safety.one_line(str(e))
+    tests = evening_mod.tests_outcome(record_now, tail, refused)
+    plan_record = plan_mod.record_of(plan_row)
+    steps = plan_mod.steps_of(plan_record)
+    covered = [(k, s.get("text"), s.get("done_when")) for k, s in enumerate(steps, 1) if k0 is not None and k >= k0]
+    needs = plan_mod.needs_view(plan_record, name)
+    needs = [n for n in needs if k0 is None or not n.get("step") or n.get("step") >= k0]
+    unmet = plan_mod.unmet_need(plan_record, name, k0) if k0 is not None else None
+    loaded = deps.presets.presets if deps.presets is not None else {}
+    teams_used = [steps[k - 1].get("team") or "route" for k, _t, _d in covered]
+    agents = evening_mod.builders(teams_used, {n: presets_mod.project_shape(pr) for n, pr in loaded.items()})
+    versions = _installed_versions()
+    rows = evening_mod.keychain(agents, passed=lambda key, version: search.ready(PROBE_STATE, version, key),
+                                versions=versions, journal=canaries_mod.KEYCHAIN_JOURNAL)
+    return evening_mod.check(tests=tests, steps=covered, needs=needs, unmet=unmet, keychain_rows=rows,
+                             battery=awake.on_battery(),  # row 10
+                             remote=evening_mod.remote_control())  # MCP cleanup, row 4 (C9)
+
+
+def _iso_seconds(value):
+    try:
+        return datetime.fromisoformat(str(value)).timestamp()
+    except (TypeError, ValueError):
+        return 0.0
 
 
 def _auto_status(conn, name, out):
@@ -1087,6 +1682,8 @@ def _auto_run(conn, run_id, deps, secrets, out, *, environ, settings_paths, labe
         if not ok:
             out(f"Run {run_id} is running in another window; it goes on there.")
             return 1
+        awake.drop(run_id)  # MCP brief 3, row 10: an after-stop hold ends once the run works again
+        working = awake.hold(pid=os.getpid())  # the Mac stays awake while this process runs the run
         try:
             return _auto_loop(conn, run_id, deps, secrets, out, environ=environ, settings_paths=settings_paths,
                               label=label, source=source, files_ready=files_ready)
@@ -1097,6 +1694,8 @@ def _auto_run(conn, run_id, deps, secrets, out, *, environ, settings_paths, labe
             return _auto_stop(conn, run_id, "cancelled", "Ctrl+C", step=auto.next_open(record), out=out, code=130)
         except Exception as e:  # Cleanup 1 (2.0, #162): a crash never leaves the row queued and its step running for good
             return _auto_crashed(conn, run_id, e, out)
+        finally:
+            awake.release(working)
 
 
 def _auto_crashed(conn, run_id, error, out):
@@ -1124,9 +1723,20 @@ def _auto_crashed(conn, run_id, error, out):
                       out=out, code=1)
 
 
+def _auto_hooks(environ):
+    """MCP brief 3 (section 10): (step fail, auto stop), each None when unset; AutoError on the real log or a bad value."""
+    return (auto.hook_step_fail(environ, DB_PATH, root=ROOT, is_real_log=plan_limit.is_real_log),
+            auto.hook_auto_stop(environ, DB_PATH, root=ROOT, is_real_log=plan_limit.is_real_log))
+
+
 def _auto_loop(conn, run_id, deps, secrets, out, *, environ, settings_paths, label, source, files_ready):
     run = log.get_task(conn, run_id)
     name = log.project_of(run)
+    try:
+        _fail_hook, stop_hook = _auto_hooks(environ)
+    except auto.AutoError as e:  # a door's process carrying a hook onto the real log: nothing runs
+        return _auto_stop(conn, run_id, "refused", safety.one_line(e)[:200], step=auto.next_open(log.auto_of(run) or {}),
+                          out=out)
     while True:
         run = log.get_task(conn, run_id)
         record = log.auto_of(run) or {}
@@ -1151,6 +1761,9 @@ def _auto_loop(conn, run_id, deps, secrets, out, *, environ, settings_paths, lab
         need = plan_mod.unmet_need(plan_record, name, k)
         if need is not None:  # decision 4: never a step with an unmet need
             return _auto_stop(conn, run_id, "need", need["words"], step=k, out=out)
+        if stop_hook is not None and stop_hook[1] == k:  # section 10: the injected stop, no model call
+            return _auto_stop(conn, run_id, stop_hook[0], f"{auto.INJECTED_WHY}: {stop_hook[0]} before step {k} "
+                              f"({auto.AUTO_STOP_ENV}, test-only)", step=k, out=out)
         claude = deps.available("claude") if getattr(deps, "available", None) is not None else None
         ok, why = teams.split_ready(claude) if claude is not None else (True, None)
         if not ok:
@@ -1333,6 +1946,9 @@ def _auto_step(conn, run, plan_row, k, step_def, start, deps, out, *, environ, s
     same prompts; the run as its parent, its copy and snapshot. (the step row or None, the command's exit code)."""
     name = log.project_of(run)
     team = step_def.get("team") or "route"
+    fail_hook = _auto_hooks(environ)[0]
+    if fail_hook is not None and fail_hook[0] == k:  # section 10: the injected failed try, no model call
+        return _auto_step_injected(conn, run, plan_row, k, step_def, start, fail_hook[1], source, out)
     step_out = receipt.Receipt()
     common = dict(conn=conn, config=deps.config, roster=deps.roster, environ=environ, settings_paths=settings_paths,
                   post=deps.post, worker=deps.worker, chatgpt=deps.chatgpt, codex_login=deps.codex_login, cursor=deps.cursor,
@@ -1341,6 +1957,9 @@ def _auto_step(conn, run, plan_row, k, step_def, start, deps, out, *, environ, s
                   available=deps.available, chatgpt_ready=deps.chatgpt_ready, files_ready=files_ready, project=name,
                   step_ref=f"{plan_row['task_id']}:{k}", auto_run=run["task_id"], auto_start=start, out=step_out)
     text = step_def.get("text") or ""
+    night = night_mod.of(log.auto_of(run))
+    if night is not None:  # MCP brief 3, row 6: a step's words changed tonight, for this run only
+        text = night_mod.step_words(night, plan_mod.record_of(plan_row), k)["text"] or text
     if team == "route":
         code = cmd_route(text, label=label, **common)
     else:
@@ -1349,6 +1968,36 @@ def _auto_step(conn, run, plan_row, k, step_def, start, deps, out, *, environ, s
         out(f"  {line}")
     row = log.get_task(conn, step_out.task_id) if step_out.task_id else None
     return row, code
+
+
+def _auto_step_injected(conn, run, plan_row, k, step_def, start, plant, source, out):
+    """MCP brief 3 (section 10), `SR_INJECT_STEP_FAIL=<k>`: step k's attempt ends failed_check with no model call and
+    no Jev call. Its row is a routed step of the run (Claude its doer, ChatGPT its checker, as Build step k's default),
+    marked injected in its route reason; the plant's bytes are written into the run's copy, so the failed try is real
+    files. Test-only: the hook is refused on the real log before anything runs."""
+    run_id, name = run["task_id"], log.project_of(run)
+    task_id = ids.new_task_id()
+    text = step_def.get("text") or f"step {k}"
+    with _hold_interrupts():
+        log.add_task(conn, task_id, text, source, {"status": "not_asked", "tokens": 0}, project=name, parent=run_id,
+                     owner_label=True, plan_step={"plan": plan_row["task_id"], "step": k})
+        log.set_route(conn, task_id, agents=("claude", "chatgpt"), agent="claude", skill="code", skill_source="owner",
+                      route_reason=f"{auto.INJECTED_WHY}: {auto.STEP_FAIL_ENV}={k} (test-only, no model call)",
+                      checker="chatgpt", check_state="pending")
+    _auto_file_mode(conn, task_id, run_id, start, "claude", out)
+    folder = copies.folder_of(run_id)
+    for rel, body in sorted(plant.items()):
+        target = (folder / rel).resolve()
+        if not str(target).startswith(str(folder.resolve()) + os.sep) or any(
+                p.is_symlink() for p in [folder / rel, *(folder / rel).parents] if str(p).startswith(str(folder))):
+            continue  # the hook's own path rule refused these already; never write outside the copy
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(body)
+    with _hold_interrupts():
+        log.set_done(conn, task_id, f"{auto.INJECTED_WHY}: a failed try ({auto.STEP_FAIL_ENV}, no model call)",
+                     check_state="failed")
+    out(f"  Auto: step {k}'s try is injected ({auto.STEP_FAIL_ENV}): it fails its check with no model call.")
+    return log.get_task(conn, task_id), 0
 
 
 def _auto_ticks(conn, run_id, plan_row):
@@ -1361,8 +2010,9 @@ def _auto_ticks(conn, run_id, plan_row):
 
 def _auto_tick(conn, run_id, plan_row):
     """Decision 2: a passed step's tick goes into the copy's docs/PLAN.md, never committed mid-run."""
+    changes = night_mod.step_changes(night_mod.of(log.auto_of(log.get_task(conn, run_id))), plan_mod.record_of(plan_row))
     text = plan_mod.render(plan_mod.record_of(plan_row), n=plan_row["n"], date=plan_mod.date_of(plan_row),
-                           ticks=plan_mod.tick_numbers(_auto_ticks(conn, run_id, plan_row)))
+                           ticks=plan_mod.tick_numbers(_auto_ticks(conn, run_id, plan_row)), changes=changes)
     folder = copies.folder_of(run_id)
     docs = folder / plan_mod.FOLDER
     if docs.is_symlink():
@@ -1386,11 +2036,23 @@ def _auto_stop(conn, run_id, stop, why, *, step=None, out=print, code=4):
             log.set_returned(conn, run_id, f"returned: {safety.one_line(why)[:200]}",
                              reason_code=auto.BUDGET if stop == "budget" else None)
         _auto_note(conn, run_id, f"{auto.STOP_NOTE}{safety.one_line(why)[:200]}")
+    _awake_after_stop(conn, run_id)
     if stop == "budget":
         receipt.mark(out, code=auto.BUDGET, command=True)
     out(f"Auto stopped: {why}. The run keeps its copy; sr auto {log.project_of(run)} --on goes on from here"
         + (" once that is fixed" if stop in ("need", "unavailable", "failed", "blocked") else "") + ".")
     return code
+
+
+def _awake_after_stop(conn, run_id):
+    """MCP brief 3, row 10: after a night run's stop a door may open, the Mac stays awake `night_awake_minutes` so the
+    main agent can fix; after any other stop nothing is held, so the Mac sleeps."""
+    run = log.get_task(conn, run_id)
+    record = log.auto_of(run) or {}
+    if night_mod.of(record) is not None and night_mod.door_may_open(run, record, project=log.project_of(run)):
+        awake.hold_after_stop(run_id, settings.night_setting("night_awake_minutes")[0])
+    else:
+        awake.drop(run_id)
 
 
 def _auto_finish(conn, run_id, plan_row, out):
@@ -1462,6 +2124,44 @@ def _auto_land_so_far(conn, row, out):
 
 
 SO_FAR_BEFORE = "before-so-far"
+BEFORE_STEP_KEY = "before_step"  # the run record's note of a land up to before step k, so a refused land is put back
+
+
+def _auto_land_before_step(conn, row, k, out):
+    """MCP brief 3, row 9 (A3): a finished or stopped run lands up to before step k: the copy at step k's own first
+    start snapshot (`step-<k>-1-start`, as step k − 1 left it), `before-so-far` taken first; steps 1 to k − 1 land ticked,
+    k on stay open. Refused (nothing changed) for k = 1, past the last step, or a step before k that didn't pass. A land
+    refused after this puts the run back as it was (`_so_far_back`)."""
+    record = log.auto_of(row) or {}
+    problem = auto.before_step_problem(conn, row, k, record)
+    if problem:
+        receipt.mark(out, code="wrong_state")
+        out(f"Refused: {safety.one_line(problem)}. Nothing was changed.")
+        return 2
+    copies.snapshot(row["task_id"], SO_FAR_BEFORE)  # put back if the land is refused after this
+    kept = _copy.deepcopy(record)
+    target = auto.before_step_snapshot(row["task_id"], k)
+    if target is not None:
+        copies.restore(row["task_id"], target)
+    for entry in record.get("steps") or ():
+        if entry["k"] >= k and entry.get("state") == "done":
+            entry["state"] = "open"  # not landing tonight: open again, never ticked
+    record[BEFORE_STEP_KEY] = {"k": k, "record": kept}
+    with _hold_interrupts():
+        log.set_auto(conn, row["task_id"], record)
+    plan_row = log.get_task(conn, record.get("plan"))
+    if plan_row is not None:
+        _auto_tick(conn, row["task_id"], plan_row)
+    filecalls.after_build(conn, row, "before-step")
+    with _hold_interrupts():
+        if row["status"] == "returned":
+            log.reopen_run(conn, row["task_id"], run=runs.me())
+            log.set_done(conn, row["task_id"], f"Auto: landed up to before step {k}.", check_state="passed")
+        log.update_project_files(conn, row["task_id"], state="waiting")
+        _auto_note(conn, row["task_id"], auto.FINISHED_NOTE)
+    change = filecalls.change_words(log.project_files_of(log.get_task(conn, row["task_id"])))
+    out(f"Land up to before step {k}: the copy is as step {k - 1} left it; {change}.")
+    return None
 
 
 def _so_far_back(conn, row, so_far, out):
@@ -1476,9 +2176,19 @@ def _auto_unland_so_far(conn, row):
     """A land refused after "so far" put the copy back and moved the run on: the run is stopped again as it was (its stop
     kept on the record), and the copy as it stood before."""
     record = log.auto_of(row) or {}
+    if isinstance(record.get(BEFORE_STEP_KEY), dict):  # MCP brief 3, row 9: the record as it was before the land
+        record = record[BEFORE_STEP_KEY]["record"]
+        with _hold_interrupts():
+            log.set_auto(conn, row["task_id"], record)
     stop = record.get("stop") or {}
+    was_finished = not stop
     if copies.has_snapshot(row["task_id"], SO_FAR_BEFORE):
         copies.restore(row["task_id"], SO_FAR_BEFORE)
+    if was_finished:  # a finished run put back: done and waiting to land, as it was
+        filecalls.after_build(conn, log.get_task(conn, row["task_id"]), "put-back")
+        with _hold_interrupts():
+            log.update_project_files(conn, row["task_id"], state="waiting")
+        return
     with _hold_interrupts():
         conn.execute("UPDATE tasks SET status = 'returned', check_state = NULL, result = NULL, pid = NULL, "
                      "run_started_at = NULL WHERE task_id = ?", (row["task_id"],))
@@ -1501,7 +2211,17 @@ def _auto_entry(conn, row):
     step's Status and Next. Brief 33.2 (decision 16): the passed steps' rows alone (the ones the land puts in the
     folder; a stopped or failed attempt's section never describes what landed)."""
     passed = set(auto.passed_steps(log.auto_of(row) or {}).values())
-    steps = [s for s in log.pieces_of(conn, row["task_id"]) if s["task_id"] in passed]
+    pieces = log.pieces_of(conn, row["task_id"])
+    steps = []
+    for s_ in pieces:  # MCP brief 3, row 9: a step a fix passed reads its last build's section (the fix has none)
+        if s_["task_id"] not in passed:
+            continue
+        if (s_["mode"] or "") == auto.FIX_MODE:
+            k = (log.plan_step_of(s_) or {}).get("step")
+            built = [p_ for p_ in pieces if (p_["mode"] or "") != auto.FIX_MODE and (log.plan_step_of(p_) or {}).get("step") == k]
+            steps.append(built[-1] if built else s_)
+        else:
+            steps.append(s_)
     sections = {}
     for step in steps:
         calls = log.calls_for(conn, step["task_id"])
@@ -1524,7 +2244,8 @@ def _auto_plan_md(conn, row, verb):
     if case in ("dirty", "link"):
         return {}, note
     if verb == "land":
-        text = plan_mod.rendered(conn, plan_row, extra=_run_passed(conn, row["task_id"]) or {})
+        changes = night_mod.step_changes(night_mod.of(record), plan_mod.record_of(plan_row))  # MCP 3, row 9
+        text = plan_mod.rendered(conn, plan_row, extra=_run_passed(conn, row["task_id"]) or {}, changes=changes)
     else:
         text = plan_mod.rendered(conn, plan_row, without=row["task_id"])
     return {plan_mod.FILE: text.encode("utf-8")}, note
@@ -1535,6 +2256,8 @@ def _auto_memory_store(conn, run_id, out, *, hindsight, secrets):
     if hindsight is None:
         return
     for step in log.pieces_of(conn, run_id):
+        if (step["mode"] or "") == auto.FIX_MODE:  # MCP brief 3, row 9: a fix check's text is the router's, never stored
+            continue
         calls = log.calls_for(conn, step["task_id"])
         found = memory.store(conn, step, calls, hindsight, secrets, as_step=True)
         if found is None:
@@ -2212,9 +2935,11 @@ def cmd_plan(task, *, conn, config, roster, loaded, environ, settings_paths, pos
 
 def cmd_plan_answer(ref, *, conn, config, roster, loaded, environ, settings_paths, post, worker, chatgpt=None, codex_login=None,
                     cursor=None, cursor_ready=None, fetch=None, close=None, sleep=None, clock=None, wait=False, hindsight=None,
-                    available=None, chatgpt_ready=None, claude_ready=None, picks=(), others=(), best_guess=False, out=print):
-    """`sr plan --answer <task> [--pick <k>=<letter>]… [--other <k>=<text>]…` or `--best-guess` (brief 33.4, decisions 3 to
-    5): the owner's answers to a plan waiting on them, kept on its record; stage 1 then runs once more, carrying them, and
+                    available=None, chatgpt_ready=None, claude_ready=None, picks=(), others=(), best_guess=False, by=(),
+                    out=print):
+    """`sr plan --answer <task> [--pick <k>=<letter>]… [--other <k>=<text>]… [--by <k>=owner|main_agent]…` or `--best-guess`
+    (brief 33.4, decisions 3 to 5; MCP brief 2, row 1: `--by` keeps who each answer quotes; none means the owner):
+    the owner's answers to a plan waiting on them, kept on its record; stage 1 then runs once more, carrying them, and
     the chain goes on. It never prompts. Refused with nothing written: `bad_answers` (a question left unanswered, an
     unknown letter, a typed answer the text rule refuses, named and never quoted), `wrong_state` (a task not waiting)."""
     problems = _refusals(config, environ, settings_paths)
@@ -2232,7 +2957,7 @@ def cmd_plan_answer(ref, *, conn, config, roster, loaded, environ, settings_path
         return 2
     secrets = _secrets(config)
     record = plan_mod.record_of(row)
-    answers, why = plan_mod.answers_from(record, picks, others, best_guess, secrets)
+    answers, why = plan_mod.answers_from(record, picks, others, best_guess, secrets, by=by)
     if why:
         receipt.mark(out, code="bad_answers", task_id=row["task_id"])
         out(f"Refused: {safety.one_line(why)}. Nothing was changed.")
@@ -6170,7 +6895,7 @@ def _finish_blocked(conn, task_id, step, result, note, secrets, out):
     row = log.get_task(conn, task_id)  # the JSON's reason_code is the row's (`blocked`), as a return's is
     out(f"{task_id} blocked ({row['agent']} did it; {row['checker']} checked it):")
     _print_done(conn, row, secrets, out)
-    filecalls.deliver(conn, task_id, out)
+    filecalls.after_blocked(conn, task_id, out)  # MCP brief 3, row 1 (A14): Cleanup 3's rule, not the record alone
     _project_entry(conn, task_id, out)
     return step.exit_code
 
@@ -7724,12 +8449,15 @@ def _discard(conn, row, out, words="Discarded"):
         receipt.mark(out, code=e.code)
         out(f"Refused: {safety.one_line(e)}. Nothing was changed.")
         return 2
+    if _mode(row) == auto.MODE:
+        awake.drop(row["task_id"])  # row 10: a discarded run holds nothing
     out(f"{words} #{row['n']}'s change: the copy is removed and the folder is as it was. HANDOFF.md: line for "
         f"#{row['n']} written (discarded).")
     return 0
 
 
-def cmd_land(words, *, conn, config, verb, out=print, anyway=False, hindsight=None):
+def cmd_land(words, *, conn, config, verb, out=print, anyway=False, hindsight=None, before_step=None, usage=False,
+             text=None):
     """`sr land|undo|discard <task>` (rules 2.40, Project files; build brief 28, decisions 11 to 13). Land: the waiting
     change as one commit on the task's branch, the change's paths and HANDOFF.md only. Undo: one more commit putting
     them back. Discard: the copy dropped, the folder left as it is. Exit 0, 2 refused (nothing written; `land_refused`,
@@ -7744,8 +8472,38 @@ def cmd_land(words, *, conn, config, verb, out=print, anyway=False, hindsight=No
         out(f"Refused: #{row['n']} is a {'step' if kind == 'run' else 'piece'} of {kind} #{parent['n']}: only the {kind} "
             f"lands, undoes or discards its change (sr {verb} {parent['n']}). Nothing was changed.")
         return 2
+    if (before_step is not None or usage) and (verb != "land" or _mode(row) != auto.MODE or anyway):
+        receipt.mark(out, code="usage")
+        out(f"Refused: --before-step and --usage go with sr land on a run. Nothing was changed.")
+        return 2
+    if usage != (text is not None):
+        receipt.mark(out, code="usage")
+        out("Refused: sr land <run> --usage -- '<your /usage reading>'. Nothing was changed.")
+        return 2
+    if usage:  # MCP brief 3, row 9: the owner's /usage reading, stored before the land
+        try:
+            words_now = night_mod.usage_words(text, secrets=_secrets(config))
+        except night_mod.NightError as e:
+            receipt.mark(out, code="usage")
+            out(f"Refused: {safety.one_line(e)}. Nothing was changed.")
+            return 2
+        record = log.auto_of(row) or {}
+        if night_mod.of(record) is None:
+            receipt.mark(out, code="no_night")
+            out(f"Refused: #{row['n']} has no night record, so no /usage reading to keep. Nothing was changed.")
+            return 2
+        record["night"]["usage_after"] = words_now
+        with _hold_interrupts():
+            log.set_auto(conn, row["task_id"], record)
+        row = log.get_task(conn, row["task_id"])
     so_far = False
-    if _mode(row) == auto.MODE and verb == "land":  # brief 34 (decision 8): a stopped run lands as it stands ("so far")
+    if _mode(row) == auto.MODE and verb == "land" and before_step is not None:  # row 9: up to before step k
+        so_far = True
+        refused = _auto_land_before_step(conn, row, before_step, out)
+        if refused is not None:
+            return refused
+        row = log.get_task(conn, row["task_id"])
+    elif _mode(row) == auto.MODE and verb == "land":  # brief 34 (decision 8): a stopped run lands as it stands ("so far")
         so_far = auto.run_state(row, log.auto_of(row) or {}) == "stopped"
         refused = _auto_land_so_far(conn, row, out)
         if refused is not None:
@@ -7823,6 +8581,7 @@ def cmd_land(words, *, conn, config, verb, out=print, anyway=False, hindsight=No
             out(past)
     if _mode(row) == auto.MODE and verb == "land":  # brief 34 (decision 2): each step's memory, once the run landed
         _auto_memory_store(conn, row["task_id"], out, hindsight=hindsight, secrets=secrets)
+        awake.drop(row["task_id"])  # row 10: a landed run holds nothing
     return 0
 
 
@@ -8084,6 +8843,12 @@ def _take_project_notes(argv):
     words are one positional). Brief 30: `sr notes save -- <the notes>` takes its text the same way (no flag moves), and
     `sr project notes … --save` and `sr project pin` theirs. Any other command comes back unchanged."""
     argv = list(argv)
+    if argv[:1] in (["auto"], ["land"]) and "--" in argv:  # MCP brief 3, rows 4 and 9: one argument (--usage, a fix)
+        head, tail = argv[:argv.index("--")], argv[argv.index("--") + 1:]
+        if len(tail) != 1:
+            return head, None, ("nothing follows --: the words go after it, in quotes" if not tail else
+                                "the words after -- are one argument: put them in quotes")
+        return head, tail[0], None
     if argv[:1] == ["ideas"]:  # brief 33 (decision 15): an idea's text is the one argument after `--`
         if "--" not in argv:
             return argv, None, None
@@ -8673,6 +9438,8 @@ def _project_spec_verb(name, *, conn, as_json, text, save, expect, secrets, out)
     how = (f"one commit {done.short} ({done.message}) holding SPEC.md alone" if done.commit
            else "SPEC.md written, nothing committed (no git here, or no commit yet)")
     out(f"Saved SPEC.md of {name}: {how}.")
+    if not spec_mod.parse(text).labeled:  # MCP brief 3, row 1 (A14): said, never refused
+        out(spec_mod.NO_LABELS_LINE)
     receipt.attach(out, project={"name": name, "commit": done.commit, "spec": projspec.view(name, secrets=secrets)})
     return 0
 
@@ -8736,6 +9503,9 @@ def _project_notes_verbs(verb, name, *, conn, as_json, text, save, expect, task,
             elif missing == projnotes.MISSING_KEPT:
                 out("Its ## Missing section was kept: leaving it out would have cut more than that note. Edit it out by hand "
                     "in the spec, since the spec goes with every prompt.")
+            seen = projspec.view(name, secrets=secrets) if saved.paths[0] == spec_mod.FILE else None
+            if seen is not None and not seen["examples"] and not seen["done_when"]:
+                out(spec_mod.NO_LABELS_LINE)  # MCP brief 3, row 1 (A14)
             receipt.attach(out, project={"name": name, "commit": saved.commit, "path": saved.paths[0], "missing": missing})
             warning = projects.size_warning(lines, start)
             if warning:
@@ -9779,6 +10549,8 @@ def _parser(roster, quiet=False):
     p_plan.add_argument("--other", action="append", metavar="K=WORDS", help="with --answer: question k's typed answer")
     p_plan.add_argument("--best-guess", dest="best_guess", action="store_true",
                         help="with --answer: every question answered with the planner's own guess")
+    p_plan.add_argument("--by", action="append", metavar="K=WHO",
+                        help="with --answer: who answer k quotes, owner (the default) or main_agent (MCP brief 2)")
     p_plan.add_argument("--step", metavar="K", help="with --edit: the step's number in the plan")
     p_plan.add_argument("--stop-here", metavar="PLAN:K", dest="stop_here",
                         help="brief 34: mark (on) or unmark (off) step K of plan PLAN as a stop for Auto: sr plan --stop-here 12:2 on")
@@ -9855,9 +10627,16 @@ def _parser(roster, quiet=False):
         if verb == "land":  # brief 29.1 (decision 21): a change whose check failed, landed as it is
             p_verb.add_argument("--anyway", action="store_true",
                                 help="land a file-mode change whose check didn't pass, as it is (the entry says so)")
+            # MCP brief 3, row 9: a run up to before step k; the owner's /usage reading after --, stored before the land
+            p_verb.add_argument("--before-step", type=int, default=None, dest="before_step",
+                                help="a run: land up to before step k (steps 1 to k-1, ticked; k on stay open)")
+            p_verb.add_argument("--usage", action="store_true", help="a night run: your /usage reading, the words after --")
     p_status = sub.add_parser("status", help="the router's state: agents (online by a command, never a model), presets, "
                                               "skills, commands, open tasks, Jev's meter, memory; writes nothing")
     p_status.add_argument("--json", action="store_true", help="print one JSON object and nothing else (rules v2.30)")
+    p_mcp = sub.add_parser("mcp", help="the router's own MCP server for one project, over stdin and stdout: a Claude Code "
+                                       "session starts it (MCP brief 1); it runs only sr … --json commands")
+    p_mcp.add_argument("--project", metavar="NAME", required=True, help="the one registered project it serves")
     p_serve = sub.add_parser("serve", help="the page on 127.0.0.1: shows the log and runs sr commands with buttons "
                                            "(Ctrl+C stops the page; tasks it started keep running)")
     p_serve.add_argument("--port", type=int, default=None, help="the port (default: serve_port in config/settings.json)")
@@ -9962,6 +10741,26 @@ def _parser(roster, quiet=False):
     p_auto.add_argument("--off", action="store_true", help="stop the run after the step in progress")
     p_auto.add_argument("--status", action="store_true", help="the run's state")
     p_auto.add_argument("--dry-run", action="store_true", dest="dry_run", help="with --on: what the run would cover, nothing written")
+    # MCP brief 3, row 4: a night's numbers, all or none (night.FLAGS), and the owner's /usage reading after --
+    p_auto.add_argument("--budget", type=int, default=None, help="a night: the calls the steps may use")
+    p_auto.add_argument("--allowance", type=int, default=None, help="a night: the fix checks the main agent may ask for")
+    p_auto.add_argument("--attempts", type=int, default=None, help="a night: fix attempts per step, 1 to 5")
+    p_auto.add_argument("--tiers", type=int, default=None, help="a night: the highest tier a fix may be, 1 to 3")
+    p_auto.add_argument("--usage", action="store_true", help="a night: your /usage reading, as the words after --")
+    p_auto.add_argument("--evening", action="store_true", help="with --on --dry-run: the evening check (runs the tests)")
+    # MCP brief 3, row 6: the Commander's tools in the router, each behind the doors' guards (night.door_refusal)
+    p_auto.add_argument("--copy-read", action="store_true", dest="copy_read", help="the run's copy: its files, or one")
+    p_auto.add_argument("--path", default=None, help="with --copy-read or --fix-write: a file in the run's copy")
+    p_auto.add_argument("--offset", type=int, default=0, help="with --copy-read --path: where to start reading")
+    p_auto.add_argument("--fix-write", action="store_true", dest="fix_write", help="a night: write one file in the copy")
+    p_auto.add_argument("--step", type=int, default=None, help="a night: the step a fix is for")
+    p_auto.add_argument("--expect", default=None, help="with --fix-write: the file's SHA-256 now, or none")
+    p_auto.add_argument("--delete", action="store_true", help="with --fix-write: remove the file")
+    p_auto.add_argument("--fix-step", action="store_true", dest="fix_step", help="a night: a step's words for this run")
+    p_auto.add_argument("--field", default=None, choices=("text", "done_when"), help="with --fix-step: which words")
+    p_auto.add_argument("--fix-tests", action="store_true", dest="fix_tests", help="a night: the run's test command")
+    p_auto.add_argument("--fix-check", action="store_true", dest="fix_check", help="a night: door 1, check my fix")
+    p_auto.add_argument("--resume-step", type=int, default=None, dest="resume_step", help="a night: door 2, resume once")
     p_auto.add_argument("--connector", action="append", default=[], metavar="NAME", help=CONNECTOR_REFUSAL)
     p_auto.add_argument("--source", default="cli")
     p_auto.add_argument("--json", action="store_true", help=JSON_HELP)
@@ -10429,8 +11228,14 @@ def _main(argv, platform, out):
                 clock=time.monotonic, claude_ready=_claude_gate(config, out), hindsight=store, available=gate,
                 chatgpt_ready=codex, files_ready=_files_gate(out), on=args.on, off=args.off, status=args.status,
                 dry_run=args.dry_run, source=args.source, out=out,
+                night_flags={k: getattr(args, k) for k in night_mod.FLAGS}, usage=args.usage, text=project_notes,
+                evening=args.evening, night_tool=("resume_step" if args.resume_step is not None else
+                                                  next((t for t in NIGHT_TOOL_FLAGS if getattr(args, t)), None)),
+                path=args.path, offset=args.offset, step=args.step, expect=args.expect, delete=args.delete,
+                field=args.field, resume_k=args.resume_step,
             )
-        if args.command == "plan" and (args.answer is not None or args.pick or args.other or args.best_guess):  # brief 33.4
+        if args.command == "plan" and (args.answer is not None or args.pick or args.other or args.best_guess
+                                       or args.by):  # brief 33.4; MCP brief 2: --by
             if args.answer is None or args.task or args.project is not None:
                 receipt.mark(out, code="usage")
                 out("Refused: sr plan --answer <task> [--pick <k>=<letter>]… [--other <k>=<your words>]…, or sr plan --answer "
@@ -10443,7 +11248,7 @@ def _main(argv, platform, out):
                 fetch=inbox.fetch_issues, close=inbox.close_issue, sleep=time.sleep, clock=time.monotonic,
                 wait=not args.no_wait and _stdout_is_terminal() and not json_mode, hindsight=store, available=gate,
                 chatgpt_ready=codex, claude_ready=_claude_gate(config, out), picks=args.pick or (), others=args.other or (),
-                best_guess=args.best_guess, out=out)
+                best_guess=args.best_guess, by=args.by or (), out=out)
         if args.command == "plan":  # brief 33.1: Plan, a team on a project only, and its edits before the approval
             if args.edit is not None or args.step is not None or args.team is not None or args.text or args.done_when \
                     or args.up or args.down or args.drop:
@@ -10503,7 +11308,9 @@ def _main(argv, platform, out):
                               go_on=going_on, out=out)
         if args.command in ("land", "undo", "discard"):  # brief 28: the router's own commits in a project; nothing is sent
             return cmd_land(args.words, conn=conn, config=config, verb=args.command, out=out,
-                            anyway=bool(getattr(args, "anyway", False)), hindsight=store)
+                            anyway=bool(getattr(args, "anyway", False)), hindsight=store,
+                            before_step=getattr(args, "before_step", None), usage=bool(getattr(args, "usage", False)),
+                            text=project_notes)
         if args.command == "project":  # rules v2.25: the registry and the handoff file; nothing is sent
             return cmd_project(args.words, conn=conn, as_json=json_mode, out=out, notes=project_notes,
                                dry_run=args.dry_run, secrets=_secrets(config), clear=args.clear, files=args.file or (),
@@ -10639,6 +11446,9 @@ def _printer():
 
 def main(argv=None, platform=sys.platform):
     argv = list(sys.argv[1:] if argv is None else argv)
+    if argv[:1] == ["mcp"]:  # MCP brief 1, row 3: before the roster, the host checks, .env and the log, none of which
+        from router import mcp_server  # it reads; stdout is the protocol's alone, so nothing here prints
+        return mcp_server.main(argv[1:])
     if not _json_requested(argv):
         # brief 23 (hard limit): `sr serve` never reads .env; its lines are its own, and every command it runs redacts its own
         return _main(argv, platform, print if argv[:1] == ["serve"] else _printer())

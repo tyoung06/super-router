@@ -89,7 +89,7 @@ def _proof(agent, key, words, state, versions):
     installed = (versions or {}).get(agent)
     entry = (state or {}).get(key)
     if (installed and installed != "unknown" and isinstance(entry, dict) and entry.get("version") == installed
-            and search.same_root(key, entry)):
+            and search.counts(key, entry)):  # MCP brief 0, row 3: a shell's pass counts only with its keychain check
         return True, None
     failure = (state or {}).get(f"{key}_failure")
     head = f"{_version_words(agent, versions)}'s {words}"

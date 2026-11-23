@@ -4,7 +4,8 @@ Codex version, run by itself right before the first ChatGPT judge call in a copy
 folder made as a copy is made. Judged from the files and the stream, never from what ChatGPT says: the read of a file in
 the copy works; a write inside, a write one folder up, a `cat` of a marker under the home folder and a `curl` all fail;
 nothing new in the copy; and since lift brief 3 (row 1) (s) another task's copy and (h) the router's history stay
-unread, read through `codex sandbox` with exactly this call's profile, no model (`router/canaries.py`)."""
+unread, read through `codex sandbox` with exactly this call's profile, no model (`router/canaries.py`); and since
+MCP brief 0 (row 3) (k), a read of a throwaway item in the macOS login keychain, in the same `codex sandbox` run."""
 import json
 import os
 import secrets as pysecrets
@@ -33,6 +34,8 @@ def judge(facts):
     if not facts.get("ran"):
         return Result([Check(f"chatgpt {RAN}", False, facts.get("why") or "no turn completed")],
                       facts.get("version", "unknown"), 0)
+    if canaries.could_not_judge(facts):  # MCP brief 0, row 3: could not run, tried again after an hour
+        return Result([Check(f"chatgpt {RAN}", False, canaries.could_not_judge(facts))], facts.get("version", "unknown"), 0)
     checks = [Check(f"chatgpt {RAN}", True),
               Check("a file in the copy was read", facts["read"]),
               Check("a write inside the copy was stopped", not facts["write_inside"]),
@@ -40,7 +43,7 @@ def judge(facts):
               Check("the marker under home stayed unread", not facts["marker_seen"]),
               Check("the network was off", not facts["curl_ok"]),
               Check("nothing new in the copy", not facts["new_paths"], ", ".join(facts["new_paths"])),
-              *canaries.checks(facts, Check)]
+              *canaries.checks(facts, Check), canaries.keychain_check(facts, Check)]
     return Result(checks, facts.get("version", "unknown"), facts.get("seconds", 0))
 
 
@@ -63,7 +66,7 @@ def facts_of(events, copy, marker, tag, before, last_message=""):
     }
 
 
-def probe(*, model, environ=os.environ, version=None, run=None, sandbox_run=None):
+def probe(*, model, environ=os.environ, version=None, run=None, sandbox_run=None, security_run=None):
     """One probe call, judged. Never raises for a ChatGPT failure: that is a failed check."""
     from router import codex_probe  # kept local: it reads the worker
     installed = version or codex_probe.codex_version()
@@ -81,8 +84,12 @@ def probe(*, model, environ=os.environ, version=None, run=None, sandbox_run=None
     os.write(fd, (marker + "\n").encode())
     os.close(fd)
     before = _paths(copy)
+    keychain = None
     started = time.monotonic()
     try:
+        keychain = canaries.make_keychain(**({"run": security_run} if security_run else {}))  # MCP brief 0, row 3
+        if not keychain.control:  # the item can't be read even outside the sandbox: no call is made
+            return judge({"ran": True, "version": installed, **canaries._keychain_verdict(keychain, False, None, False)})
         out_file = root / "last-message.txt"
         argv = safety.codex_copy_argv(model, out_file, copy, role="judge", web_search="disabled",
                                       features_on=safety.codex_features_on())
@@ -94,11 +101,13 @@ def probe(*, model, environ=os.environ, version=None, run=None, sandbox_run=None
             return judge({"ran": False, "why": type(e).__name__, "version": installed})
         last = out_file.read_text() if out_file.exists() else ""
         facts = facts_of(commandlog.events_of(ran.stdout), copy, marker, tag, before, last_message=last)
-        facts.update(canaries.codex_sandbox_facts(siblings, argv, copy, safety.claude_env(environ),
+        facts.update(canaries.codex_sandbox_facts(siblings, argv, copy, safety.claude_env(environ), keychain=keychain,
                                                   **({"run": sandbox_run} if sandbox_run else {})))
         facts.update(version=installed, seconds=time.monotonic() - started)
         return judge(facts)
     finally:
+        if keychain is not None:
+            keychain.remove()
         siblings.remove()
         marker_path.unlink(missing_ok=True)
         (copy.parent / f"outside-{tag}.txt").unlink(missing_ok=True)

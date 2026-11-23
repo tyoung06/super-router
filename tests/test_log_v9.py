@@ -42,7 +42,7 @@ def test_mode_still_has_no_check_constraint_and_status_keeps_its_own():
 
 
 def test_modes_are_route_relay_split_piece():
-    assert log.MODES == ("route", "relay", "split", "piece", "plan", "auto", "suggest")  # brief 34: a run; brief 33.4: a suggest
+    assert log.MODES == ("route", "relay", "split", "piece", "plan", "auto", "suggest", "fix")  # brief 34: a run; brief 33.4: a suggest; MCP 3: a night's fix check
 
 
 # ---------- a split row ----------

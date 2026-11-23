@@ -41,7 +41,7 @@ def test_a_new_log_has_the_relay_columns_and_version_5(tmp_path):
 
 
 def test_the_lists_grew_by_the_relay_values_only():
-    assert log.MODES == ("route", "relay", "split", "piece", "plan", "auto", "suggest")  # brief 34: a run; brief 33.4: a suggest
+    assert log.MODES == ("route", "relay", "split", "piece", "plan", "auto", "suggest", "fix")  # brief 34: a run; brief 33.4: a suggest; MCP 3: a night's fix check
     # brief 24 (decision 13) adds not_set_up: no JEV_API_KEY, so Jev isn't called (code-checked; no migration)
     assert log.JEV_STATUSES == ("ok", "below_floor", "none_of_these", "error", "over_cap", "not_asked", "not_set_up")
     assert log.CALL_KINDS == ("do", "check", "fix", "recheck", "stage", "reask", "questions", "tools")  # brief 33.4; the connector brief

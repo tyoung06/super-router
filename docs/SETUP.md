@@ -29,6 +29,7 @@ You never run a maintenance command: the router checks each agent's safety and s
 - Keys live only in `.env`, which Git never commits. No OpenAI key belongs anywhere: the router refuses to run while `OPENAI_API_KEY` or `CODEX_API_KEY` is set.
 - To keep a folder out of `sr project add`, list it under `never_register` in `config/settings.local.json`, for example `{"never_register": ["~/Projects/example"]}`: the router then refuses that folder, anything inside it, and a project named like it.
 - To see the page without setting anything up, run `sr serve --demo`: invented tasks, nothing runs. `sr serve --demo all-up` shows the same tasks with every agent up, as in the README's picture.
+- To run one project's jobs by talking to Claude Code, with the page unopened, see [MAIN-AGENT.md](MAIN-AGENT.md). It needs nothing more installed: one script makes the session's folder.
 
 ## Claude
 
@@ -251,6 +252,8 @@ Its first start downloads one embedding model (about 470 MB). After that the rou
 **ChatGPT as a checker.** Once its read-only check passes, ChatGPT's checks, reviews and attacks on a project can read the copy with commands that change nothing, with no network. Until then it judges the change as text.
 
 **When it's on.** The router checks each agent's sandbox on its installed version before the first call that needs it: Claude's on each Claude Code version, ChatGPT's (its build check and its read-only check, one short ChatGPT call each) on each Codex version. Until a check passes, that agent works in text and the card says so ("Built in text: …"). Settings → Commands shows a line for each, for example "Commands: on (Claude Code <version>)" and "ChatGPT's commands: on (Codex <version>)", or why it's off.
+
+**The keychain check.** Each of those sandbox checks also proves a command can't read your Mac's keychain. The router puts one throwaway item in your login keychain (named `sr-keychain-canary-` and a random tag, holding a random value that unlocks nothing), reads it once itself to be sure it's there, asks for the same read from inside the sandbox, and removes it. The check passes only when that read is refused. It never reads, lists or changes any other item. If the item can't be read even outside the sandbox (a locked keychain, say), the check is tried again after an hour, and that agent runs no command until it passes.
 
 **No headless browser yet.** No builder can open a browser to test a page it built: the setting that would let a command run a local server also lets it reach every service on this Mac, so it stays off.
 

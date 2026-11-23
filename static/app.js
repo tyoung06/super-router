@@ -2362,6 +2362,53 @@ export function autoBoard(task, show, marks = []) {
     marks: (marks || []).slice(), buttons, plan: auto.plan && auto.plan.n != null ? `plan #${auto.plan.n}` : null };
 }
 
+// MCP brief 3, row 12 (the owner's answer 4): a night run's card, small. The Fixes list under its steps (tier 3 first,
+// as the router's recap orders them), one "Land up to before step k" item per tier-3 fix in the card's ⋯ menu (never the
+// bright button), and Land run's confirm opening with the tier-3 count. Every word comes from the router's recap.
+
+export function nightFixes(task) {
+  const recap = task && task.auto && task.auto.recap;
+  if (!recap || !Array.isArray(recap.fixes)) return [];
+  const fixes = recap.fixes.filter((f) => f && f.tier);
+  return fixes.map((f, i) => ({ f, i })).sort((a, b) => (b.f.tier - a.f.tier) || (a.i - b.i)).map(({ f }) => {
+    const files = (f.files || []).map((x) => ({ path: x.path, kind: x.kind || null, plus: x.plus || 0, minus: x.minus || 0 }));
+    return {
+      step: f.step, attempt: f.attempt, tier: f.tier, state: f.state || null,
+      verdict: f.verdict ? String(f.verdict).toLowerCase() : null,
+      files, plus: files.reduce((t, x) => t + x.plus, 0), minus: files.reduce((t, x) => t + x.minus, 0),
+      reason: f.reason || null,  // the main agent's one line: data, drawn as a quote, never as markup
+      words: (f.words || []).map((w) => ({ step: w.step, field: w.field === "done_when" ? "done when" : "text",
+        before: w.before == null ? null : String(w.before), after: w.after == null ? null : String(w.after) })),
+      tests: f.tests ? { before: (f.tests.before || []).join(" ") || null, after: (f.tests.after || []).join(" ") || null } : null,
+      diff: Array.isArray(f.diff) ? f.diff.map(String) : [], diffMore: f.diff_more || 0,
+      head: `Step ${f.step} · tier ${f.tier} · ${count(files.length)} file${files.length === 1 ? "" : "s"}, +${count(files.reduce((t, x) => t + x.plus, 0))} −${count(files.reduce((t, x) => t + x.minus, 0))} · check ${f.verdict ? String(f.verdict).toLowerCase() : "not yet"}`,
+    };
+  });
+}
+
+export function beforeStepItems(task) {
+  // one item per tier-3 fix whose step the router says can land up to before it (the recap's `before_step`)
+  const recap = task && task.mode === "auto" && task.auto && task.auto.recap;
+  if (!recap || !Array.isArray(recap.fixes) || !["stopped", "finished"].includes(task.auto.state)) return [];
+  const seen = new Set();
+  const items = [];
+  for (const f of recap.fixes) {
+    const b = f && f.tier === 3 ? f.before_step : null;
+    if (!b || typeof b.k !== "number" || seen.has(b.k)) continue;
+    seen.add(b.k);
+    items.push({ key: `before-step-${b.k}`, label: `Land up to before step ${b.k} · ${count(b.files)} file${b.files === 1 ? "" : "s"}, +${count(b.plus)} −${count(b.minus)}`,
+      tone: "quiet", confirm: true, request: { action: "land", task_id: task.task_id, before_step: b.k } });
+  }
+  return items.sort((a, b) => a.request.before_step - b.request.before_step);
+}
+
+export function tier3Landing(task, beforeStep = null) {
+  // how many tier-3 fixes a land carries: every passed one, or those on the steps before k
+  const recap = task && task.auto && task.auto.recap;
+  if (!recap || !Array.isArray(recap.fixes)) return 0;
+  return recap.fixes.filter((f) => f && f.tier === 3 && f.state === "passed" && (beforeStep == null || f.step < beforeStep)).length;
+}
+
 export function stopHereRows(plan, busy = new Set()) {
   // decision 13: the current plan's steps from the project's `plan` entry (status), each with its Stop here toggle; a
   // status from before brief 34 has no steps, so the panel shows the text alone
@@ -3579,8 +3626,12 @@ export function confirmWords(task, request, show = null) {
   }
   if (task.mode === "auto" && task.auto) {
     const so = task.auto.state === "stopped";
-    if (request.action === "land") return so ? `Land run ${n} so far? The steps it passed land${on} as one commit.`
-      : `Land run ${n}? The whole run lands${on} as one commit.`;
+    const k = request.before_step;  // MCP brief 3, row 12: Land up to before step k
+    const tier3 = request.action === "land" ? tier3Landing(task, k == null ? null : k) : 0;
+    const lead = tier3 ? `Includes ${tier3} tier-3 fix${tier3 === 1 ? "" : "es"}: see Fixes. ` : "";
+    if (request.action === "land" && k != null) return `${lead}Land run ${n} up to before step ${k}? Steps 1 to ${k - 1} land${on} as one commit; step ${k} on stays open.`;
+    if (request.action === "land") return lead + (so ? `Land run ${n} so far? The steps it passed land${on} as one commit.`
+      : `Land run ${n}? The whole run lands${on} as one commit.`);
     if (request.action === "discard") return `Discard run ${n}? Its change never lands.`;
     if (request.action === "undo") return `Undo run ${n}?${f.commit ? ` A new commit puts back ${shortId(f.commit)}.` : ""}`;
   }
@@ -3637,7 +3688,7 @@ export function cardMenuItems(task) {
   if (!task) return [];
   const items = [];
   if (!cardKeepsRunAgain(task)) items.push({ key: "again", label: "Run again as…", submenu: true });
-  return items.concat(cardActions(task));
+  return items.concat(cardActions(task), beforeStepItems(task));  // MCP brief 3, row 12: never the bright button
 }
 
 export function cardKeepsRunAgain(task) {
@@ -4424,7 +4475,7 @@ function cardMenu(task) {
           onclick: () => { state.menuSub = state.menuSub === key ? null : key; renderStream({ follow: false }); } },
         h("span", { class: "name", text: item.label })), teams.length ? h("div", { class: "menu-sub" }, teams) : null]
         : h("button", { class: "side-item", type: "button", role: "menuitem", id: `act-${task.task_id}-${item.key}`, disabled: busy(task),
-          onclick: () => { state.menu = null; renderStream({ follow: false }); notesAction(task, item); } },
+          onclick: () => { state.menu = null; renderStream({ follow: false }); if (item.confirm) act(task, item.request); else notesAction(task, item); } },
         h("span", { class: "name", text: item.label })))) : null);
 }
 
@@ -4548,12 +4599,16 @@ function resultBlock(task, show) {
     fileRow(task), cardKeepsRunAgain(task) ? h("div", { class: "row-actions" }, runAgainMenu(task)) : null);  // UI-1 row 4 (D13)
 }
 
+// A card's meta line, under its bubble. MCP cleanup, row 8 (e): a task the MCP sent (`source` "mcp") says "from chat".
+export function cardMeta(task, summary = taskSummary(task)) {
+  return [`#${task.n}`, summary.team, summary.pieceOf, stepCoversLine(task),  // brief 29: "piece 2 of split #214"; 33.2: the example
+    task.chat ? `chat ${task.chat}` : task.project ? `project ${task.project}` : task.mode === "split" ? "untagged" : null,
+    task.source === "mcp" ? "from chat" : null, localTime(task.created_at)].filter(Boolean).join(" · ");
+}
+
 function taskCard(task) {
   const summary = taskSummary(task);
   const show = state.shows.get(task.task_id) || null;
-  const meta = [`#${task.n}`, summary.team, summary.pieceOf, stepCoversLine(task),  // brief 29: "piece 2 of split #214"; 33.2: the example
-    task.chat ? `chat ${task.chat}` : task.project ? `project ${task.project}` : task.mode === "split" ? "untagged" : null,
-    localTime(task.created_at)].filter(Boolean).join(" · ");
   const verdict = verdictLine(task, show);
   const line = cardLine(task, show, { time: task.task_id === state.newestCard || (isOpenTask(task) && !task.waiting_on), now: clockNow() });  // UI A row 19: any running card
   const detailed = state.detailsOpen.has(task.task_id);
@@ -4561,7 +4616,7 @@ function taskCard(task) {
   const frame = cardFrame(task);  // UI A N2 (A3)
   const card = h("article", { class: `task${frame ? ` framed frame-${frame}` : ""}`, id: `card-${task.task_id}`, tabindex: "-1", dataset: { task: task.task_id } },
     h("div", { class: "bubble-row" }, h("div", { class: "bubble-col" },
-      h("div", { class: "bubble", text: task.text }), h("div", { class: "bubble-meta", text: meta }))),
+      h("div", { class: "bubble", text: task.text }), h("div", { class: "bubble-meta", text: cardMeta(task, summary) }))),
     builtFromLine(task),  // brief 33 (decision 12)
     connectorLive(task) && connectorLine(task) ? h("div", { class: "card-line conn-line", text: connectorLine(task) }) : null,  // folds once ended
     h("div", { class: `verdict card-top ${line.tone}` },  // the small UI cleanup, row 3: the pills, then the outcome, the time, Details and ⋯
@@ -7101,6 +7156,23 @@ function reviewEl(task, review, letter) {
     h("summary", { text: `${review.reviewer}'s review: ${review.verdict}` }), h("div", { class: "review-notes", text: review.notes || "No notes." }));
 }
 
+function nightFixesEl(task) {
+  // MCP brief 3, row 12: the run card's Fixes list under its steps; every text the router's, drawn as text
+  const fixes = nightFixes(task);
+  return fixes.length ? h("div", { class: "auto-fixes" },
+    h("div", { class: "auto-title", text: "Fixes" }),
+    fixes.map((f) => h("div", { class: `auto-fix tier-${f.tier}` },
+      h("div", { class: "auto-fix-head", text: f.head }),
+      f.files.length ? h("div", { class: "auto-fix-files muted", text: f.files.map((x) => `${x.path} +${count(x.plus)} −${count(x.minus)}`).join(" · ") }) : null,
+      f.reason ? h("blockquote", { class: "auto-fix-reason", text: f.reason }) : null,
+      f.words.map((w) => h("div", { class: "auto-fix-words" },
+        h("span", { class: "muted", text: `Step ${w.step}'s ${w.field}: ` }), h("del", { text: w.before || "the plan's own" }),
+        h("span", { class: "muted", text: " → " }), h("ins", { text: w.after || "" }))),
+      f.tests ? h("div", { class: "auto-fix-words" }, h("span", { class: "muted", text: "Test command: " }),
+        h("del", { text: f.tests.before || "the project's" }), h("span", { class: "muted", text: " → " }), h("ins", { text: f.tests.after || "" })) : null,
+      f.diff.length ? h("pre", { class: "auto-fix-diff", text: f.diff.join("\n") + (f.diffMore ? `\n… ${count(f.diffMore)} more lines` : "") }) : null))) : null;
+}
+
 function autoBoardEl(task, show) {
   // brief 34 (decision 12): the run's card is the recap, with the plan's marks from the project's entry. UI-1 row 13 (D4,
   // D5): one line per step (mark · number · task · team · state · check · #task · calls, all in words), one summary line,
@@ -7124,9 +7196,11 @@ function autoBoardEl(task, show) {
         line.taskId ? h("button", { class: "linklike", type: "button", onclick: () => goToSource(line.taskId, line.n) }, `#${line.n}`) : null,
         h("span", { class: "auto-calls", text: line.calls })));
   });
+  const fixesEl = nightFixesEl(task);  // MCP brief 3, row 12: the night's fixes, tier 3 first
   return h("div", { class: "auto-wrap" },
     h("div", { class: "auto-title", text: `The run · ${board.plan || "its plan"}` }),
     h("ol", { class: "auto-list" }, lines),
+    fixesEl,
     h("div", { class: "auto-sum" }, h("span", { text: board.calls }),
       board.open.length ? h("span", { text: `open: ${board.open.map((k) => `step ${k}`).join(", ")}` }) : h("span", { text: "every step passed" }),
       board.why ? h("span", { class: "auto-why", text: `stopped: ${board.why}` }) : null,

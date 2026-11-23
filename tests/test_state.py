@@ -53,7 +53,8 @@ def test_the_vocabularies_are_the_owners():
     assert state.WAITING_ON == ("needs_label", "split_plan", "pick", "vote_pick", "grok", "piece", "probe", "memory",
                                 "land",  # brief 28 (decision 10)
                                 "answers",  # brief 33.4 (decision 5)
-                                "connector_write")  # the connector brief (row 9): a click write waits on the owner
+                                "connector_write",  # the connector brief (row 9): a click write waits on the owner
+                                "fix")  # MCP brief 3, row 7: a night's fix check waits on the main agent
     assert state.OUTCOMES == ("passed", "fixed", "failed_check", "returned", "cancelled", "timed_out", "picked", "tie",
                               "skipped", "stopped", "unchecked", "plan_limit", "process_ended", "stuck", "subagent_limit",
                               "blocked")  # 29.1; lift 1: stuck; lift 3: subagent_limit

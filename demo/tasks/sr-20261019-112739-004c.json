@@ -182,8 +182,244 @@
   "next": null,
   "words": "Auto finished: land the run?",
   "tests": "Tests: `python3 -m unittest` · 3 runs across 2 steps, all passing at the end (step 2 fixed once)",
+  "step_tests": [
+   {
+    "step": 1,
+    "outcome": "passed",
+    "summary": "OK"
+   },
+   {
+    "step": 2,
+    "outcome": "passed",
+    "summary": "OK"
+   }
+  ],
   "spec_hash": null,
-  "ways": null
+  "night": {
+   "allowance": 2,
+   "attempts": 2,
+   "tiers": 3,
+   "used": 2,
+   "suggested": {
+    "budget": 12,
+    "allowance": 2,
+    "attempts": 2,
+    "tiers": 3
+   },
+   "usage_before": "38% of the week",
+   "usage_after": null,
+   "closed": null,
+   "resumed": [],
+   "warnings": [],
+   "overrides": {
+    "steps": {
+     "2": {
+      "done_when": "test_note passes for a note with no date"
+     }
+    },
+    "tests": null
+   },
+   "fixes": [
+    {
+     "step": 1,
+     "attempt": 1,
+     "state": "passed",
+     "tier": 2,
+     "why": [
+      "test_mulch.py changed with whitespace only"
+     ],
+     "files": [
+      {
+       "path": "test_mulch.py",
+       "kind": "test",
+       "plus": 1,
+       "minus": 1
+      }
+     ],
+     "overrides": {
+      "before": {
+       "steps": {},
+       "tests": null
+      },
+      "after": {
+       "steps": {},
+       "tests": null
+      }
+     },
+     "reason": "A tab where the file uses spaces.",
+     "task": null,
+     "verdict": "PASS",
+     "calls": 1,
+     "snapshot": "fix-1-1-before"
+    },
+    {
+     "step": 2,
+     "attempt": 1,
+     "state": "passed",
+     "tier": 3,
+     "why": [
+      "step 2's done-when changed"
+     ],
+     "files": [],
+     "overrides": {
+      "before": {
+       "steps": {},
+       "tests": null
+      },
+      "after": {
+       "steps": {
+        "2": {
+         "done_when": "test_note passes for a note with no date"
+        }
+       },
+       "tests": null
+      }
+     },
+     "reason": "The done-when asked for a date the spec never gives.",
+     "task": null,
+     "verdict": "PASS",
+     "calls": 1,
+     "snapshot": "fix-2-1-before"
+    }
+   ]
+  },
+  "recap": {
+   "steps": [
+    {
+     "k": 1,
+     "team": "route",
+     "state": "done",
+     "attempts": 1,
+     "fix_attempts": 1,
+     "task": 72,
+     "musts": [],
+     "tests": "OK",
+     "files": 2,
+     "plus": 17,
+     "minus": 0
+    },
+    {
+     "k": 2,
+     "team": "route",
+     "state": "done",
+     "attempts": 1,
+     "fix_attempts": 1,
+     "task": 73,
+     "musts": [
+      {
+       "task": 73,
+       "n": 1,
+       "text": "test_beans_and_peas doesn't cover peas.",
+       "state": "fixed"
+      }
+     ],
+     "tests": "OK",
+     "files": 3,
+     "plus": 22,
+     "minus": 0
+    }
+   ],
+   "fixes": [
+    {
+     "step": 2,
+     "attempt": 1,
+     "tier": 3,
+     "why": [
+      "step 2's done-when changed"
+     ],
+     "state": "passed",
+     "reason": "The done-when asked for a date the spec never gives.",
+     "verdict": "PASS",
+     "calls": 1,
+     "task": null,
+     "files": [],
+     "words": [
+      {
+       "step": 2,
+       "field": "done_when",
+       "before": null,
+       "after": "test_note passes for a note with no date"
+      }
+     ],
+     "tests": null,
+     "diff": [],
+     "diff_more": 0,
+     "before_step": null
+    },
+    {
+     "step": 1,
+     "attempt": 1,
+     "tier": 2,
+     "why": [
+      "test_mulch.py changed with whitespace only"
+     ],
+     "state": "passed",
+     "reason": "A tab where the file uses spaces.",
+     "verdict": "PASS",
+     "calls": 1,
+     "task": null,
+     "files": [
+      {
+       "path": "test_mulch.py",
+       "kind": "test",
+       "plus": 1,
+       "minus": 1
+      }
+     ],
+     "words": [],
+     "tests": null,
+     "diff": [],
+     "diff_more": 0
+    }
+   ],
+   "yardstick": [
+    {
+     "step": 1,
+     "attempt": 1,
+     "tier": 2,
+     "why": [
+      "test_mulch.py changed with whitespace only"
+     ],
+     "state": "passed",
+     "reason": "A tab where the file uses spaces.",
+     "verdict": "PASS",
+     "calls": 1,
+     "task": null,
+     "files": [
+      {
+       "path": "test_mulch.py",
+       "kind": "test",
+       "plus": 1,
+       "minus": 1
+      }
+     ],
+     "words": [],
+     "tests": null,
+     "diff": [],
+     "diff_more": 0
+    }
+   ],
+   "tier3": 1,
+   "calls": {
+    "used": 6,
+    "budget": 12,
+    "fix_checks": 2,
+    "allowance": 2
+   },
+   "left_open": {
+    "musts_on_landing_steps": "never: a step lands only when its check passed or fixed",
+    "tests_not_kept": null,
+    "warnings": []
+   },
+   "usage": {
+    "before": "38% of the week",
+    "after": null
+   },
+   "night": true,
+   "closed": null
+  },
+  "ways": null,
+  "so_far": null
  },
  "connectors": null,
  "instructions": null,

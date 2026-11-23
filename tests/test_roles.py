@@ -17,7 +17,8 @@ def _every_record_at_todays_root(monkeypatch):
 
 
 VERSIONS = {"claude": V, "chatgpt": "0.162.1", "cursor": "2026.10.22-27dcf5f"}
-ALL_CLAUDE = {"claude_files": {"version": V}, "claude_search": {"version": V}, "claude_commands": {"version": V},
+K = {"keychain": True}  # MCP brief 0, row 3: a shell's pass counts only with its keychain check in it
+ALL_CLAUDE = {"claude_files": {"version": V}, "claude_search": {"version": V}, "claude_commands": {"version": V, **K},
               "claude_pages": {"version": V}}
 
 
@@ -69,7 +70,7 @@ def test_chatgpts_writes_and_commands_read_its_build_check_on_the_installed_code
     """Lift brief 2, row 2: ChatGPT's builder abilities are on only when `codex_build` passed on the installed Codex."""
     for ability in ("files_write", "commands"):
         assert roles.proven("chatgpt", ability, {}, VERSIONS) == (False, "Codex 0.162.1's build check hasn't run yet")
-        assert roles.proven("chatgpt", ability, {"codex_build": {"version": "0.162.1"}}, VERSIONS) == (True, None)
+        assert roles.proven("chatgpt", ability, {"codex_build": {"version": "0.162.1", **K}}, VERSIONS) == (True, None)
         assert roles.proven("chatgpt", ability, {"codex_build": {"version": "0.161.0"}}, VERSIONS)[0] is False
         failed = {"codex_build_failure": {"version": "0.162.1", "kind": "ran_failed"}}
         assert roles.proven("chatgpt", ability, failed, VERSIONS) == (False, "Codex 0.162.1's build check failed")
@@ -81,7 +82,7 @@ def test_chatgpts_writes_and_commands_read_its_build_check_on_the_installed_code
 def test_a_chatgpt_judges_file_reads_go_through_its_read_only_check_and_a_planners_stay_as_today():
     assert roles.proven("chatgpt", "files_read", {}, VERSIONS, role="judge") == (
         False, "Codex 0.162.1's read-only check hasn't run yet")
-    assert roles.proven("chatgpt", "files_read", {"codex_readonly": {"version": "0.162.1"}}, VERSIONS,
+    assert roles.proven("chatgpt", "files_read", {"codex_readonly": {"version": "0.162.1", **K}}, VERSIONS,
                         role="judge") == (True, None)
     assert roles.proven("chatgpt", "files_read", {}, VERSIONS, role="planner") == (True, None)
 
