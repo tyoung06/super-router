@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parent.parent
 README = (ROOT / "README.md").read_text(encoding="utf-8")
 SETUP = (ROOT / "docs" / "SETUP.md").read_text(encoding="utf-8")
 GUIDE = (ROOT / "docs" / "GUIDE.md").read_text(encoding="utf-8")
+FEATURES = (ROOT / "docs" / "FEATURES.md").read_text(encoding="utf-8")  # the short README (10 Dec): the full list
 SETUP_TITLES = ["Before you start", "Claude", "ChatGPT", "Cursor", "Grok Bot", "Jev", "Memory", "Git", "Router notes",
                 "Connectors",  # the connector brief: its Settings tab, beside Models
                 "Models",
@@ -90,7 +91,7 @@ def test_planner_notes_reach_a_plan_as_well_as_a_split():
 
 def test_cursors_jobs_are_named_where_a_clone_decides_whether_to_set_it_up():
     assert "second attacker" in _section(SETUP, "Cursor") and "a plan" in _section(SETUP, "Cursor")
-    line = next(l for l in README.splitlines() if l.startswith("- **Cursor (optional).**"))
+    line = next(l for l in FEATURES.splitlines() if l.startswith("- **Cursor (optional).**"))
     assert "`redteam`" in line and "Plan" in line and "`versus`" in line
 
 
@@ -99,16 +100,17 @@ def test_the_memory_section_names_the_control_page_and_never_starts_it():
     assert "127.0.0.1:9999" in text and "never starts it" in text
 
 
-def test_the_readme_and_the_guide_name_every_team():
+def test_the_readme_the_features_and_the_guide_name_every_team():
     presets = json.loads((ROOT / "config" / "presets.json").read_text(encoding="utf-8"))["presets"]
     names = list(presets) if isinstance(presets, dict) else [p["name"] for p in presets]
     for name in [*names, "split", "plan"]:
         assert f"`{name}`" in README, name
+        assert f"`{name}`" in _section(FEATURES, "Teams"), name
         assert f"`{name}`" in _section(GUIDE, "Teams"), name
 
 
-def test_the_readme_tells_the_project_path_in_order():
-    path = _section(README, "Work on a project")
+def test_the_features_tell_the_project_path_in_order():
+    path = _section(FEATURES, "Work on a project")
     words = ["spec", "Plan", "Auto", "Land"]
     assert [path.index(w) for w in words] == sorted(path.index(w) for w in words)
 
@@ -156,7 +158,7 @@ def test_cursor_missing_says_a_plan_runs_with_one_attacker():
 
 
 def test_the_readme_doesnt_promise_an_estimate_before_every_team():
-    assert "each shows its estimate for your OK" not in README
+    assert "each shows its estimate for your OK" not in README and "each shows its estimate for your OK" not in FEATURES
 
 
 def test_the_fable_limit_is_the_max_plans():

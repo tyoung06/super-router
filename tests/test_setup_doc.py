@@ -80,8 +80,8 @@ def test_the_projects_section_names_no_real_folder():
     assert "/Users/" not in _guide("Projects")
 
 
-def test_the_readme_names_new_project():
-    readme = (ROOT / "README.md").read_text()
+def test_the_features_name_new_project():
+    readme = (ROOT / "docs" / "FEATURES.md").read_text()  # the short README (10 Dec): the full list moved here
     section = readme.split("## Work on a project\n", 1)[1].split("\n## ", 1)[0]
     assert "New project" in section and "`sr project new`" in section
 
@@ -99,16 +99,16 @@ def test_the_memory_section_explains_on_and_off_and_the_light():
         assert word in ready, word
 
 
-def test_the_readme_says_memory_can_be_switched_off_in_settings():
-    readme = (ROOT / "README.md").read_text()
+def test_the_features_say_memory_can_be_switched_off_in_settings():
+    readme = (ROOT / "docs" / "FEATURES.md").read_text()
     line = next(l for l in readme.splitlines() if "Hindsight" in l and l.lstrip().startswith("-"))
     assert "switched off in Settings → Memory" in line
 
 
 # ---------- brief 28 (decision 21): the README's project clause, and the line that stays true ----------
 
-def test_the_readme_says_how_a_project_with_git_changes_and_who_writes_there():
-    readme = (ROOT / "README.md").read_text()
+def test_the_features_say_how_a_project_with_git_changes_and_who_writes_there():
+    readme = (ROOT / "docs" / "FEATURES.md").read_text()
     section = readme.split("## Work on a project\n", 1)[1].split("\n## ", 1)[0]
     assert "Claude changes a copy of its files" in section and "land the checked change as one commit" in section
     assert "The router writes only a project's handoff notes" not in readme  # false since brief 28

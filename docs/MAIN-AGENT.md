@@ -39,7 +39,7 @@ cd ~/main-agent && claude
 
 **Where it won't write.** Inside the router's folder, inside the project, on the Desktop, in Documents, in iCloud Drive, or the home folder itself.
 
-**The first start.** Claude Code asks whether you trust the folder, and lists what the folder would allow: the seven tools that don't ask you, and reading the project's folder. Say yes once. Until you do, Claude Code ignores those.
+**The first start.** Claude Code asks whether you trust the folder, and lists what the folder would allow: the fourteen tools that don't ask you, and reading the project's folder. Say yes once. Until you do, Claude Code ignores those.
 
 **Checking it later.** Add `--check` to the same command: it names any of the three files that is missing or has changed, and writes nothing.
 
@@ -47,7 +47,7 @@ cd ~/main-agent && claude
 
 ## The tools
 
-A closed list of 21. A tool that isn't here doesn't exist.
+A closed list of 29. A tool that isn't here doesn't exist.
 
 | Tool | Asks you first | What it does |
 |---|---|---|
@@ -87,7 +87,7 @@ A closed list of 21. A tool that isn't here doesn't exist.
 
 ## What each prompt shows
 
-The fourteen tools that change something ask you on **every** call. No permission mode, allow rule or hook skips the prompt, and it has no "don't ask again". The choices are Yes and No.
+The fifteen tools that change something ask you on **every** call. No permission mode, allow rule or hook skips the prompt, and it has no "don't ask again". The choices are Yes and No.
 
 | Tool | The prompt shows | The server refuses the call when |
 |---|---|---|

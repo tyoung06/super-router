@@ -33,6 +33,17 @@ def test_its_tool_list_is_the_routers_table_in_order_with_the_same_tools_asking_
     assert all(r[1] in ("**Yes**", "No", "No (night)") for r in rows) and len(rows) == 29
 
 
+def test_the_counts_in_its_sentences_are_the_tables_too():
+    # the short README (10 Dec): the doc still said 21 tools, fourteen that ask and seven that don't, from MCP brief 2
+    words = {9: "nine", 14: "fourteen", 15: "fifteen", 16: "sixteen", 29: "twenty-nine"}
+    allowed = [name for name in mt.NAMES if name not in mt.MARKED]  # the folder's settings allow these with no prompt
+    assert f"A closed list of {len(mt.NAMES)}." in DOC
+    assert f"The {words[len(mt.MARKED)]} tools that change something ask you" in DOC
+    assert f"the {words[len(allowed)]} tools that don't ask you" in DOC
+    settings = (ROOT / "router" / "main_agent" / "settings.json.tmpl").read_text(encoding="utf-8")
+    assert all(f'"mcp__router__{name}"' in settings for name in allowed)
+
+
 def test_every_tool_that_asks_has_its_prompt_described():
     assert [r[0].strip("`") for r in _rows("What each prompt shows")] == list(mt.MARKED)
 
